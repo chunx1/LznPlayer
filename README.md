@@ -162,22 +162,29 @@
 open build/LznPlayer.app
 ```
 
-构建包含 arm64 和 x86_64 的通用版本。两种架构各自的依赖都必须齐全，输出位于 `build/universal/LznPlayer.app`。原有单架构构建会保留。
+### 选择 Mac 版本
 
-```sh
-./build.sh --universal
-/usr/bin/python3 Tools/check-universal.py
-```
+在苹果菜单的「关于本机」中查看芯片或处理器。只需安装一个版本。三版的功能、版本号和偏好设置相同，最低要求均为 macOS 14。
+
+| 版本 | 适用机型 | 编译命令 | 应用路径 |
+| --- | --- | --- | --- |
+| Universal 通用版 | Apple 芯片和 Intel，或不确定机型 | `./build.sh --universal` | `build/universal/LznPlayer.app` |
+| Apple Silicon 版 | Apple M 系列 | `./build.sh --arm64` | `build/arm64/LznPlayer.app` |
+| Intel 版 | Intel 处理器 | `./build.sh --x86_64` | `build/x86_64/LznPlayer.app` |
+
+构建通用版需要两种架构的库。专用版只保留目标架构的可执行文件和动态库。三套独立目录互不覆盖。使用 `/usr/bin/python3 Tools/check-universal.py --arch arm64` 可检查 Apple 芯片版，另两个参数值为 `universal` 和 `x86_64`。
 
 ### 本地测试安装包
 
-首次打包时用 Python 3.11 或更新版本创建独立环境。打包脚本会重建通用应用，制作带「应用程序」快捷方式的只读磁盘映像，挂载后复查签名与依赖。测试 DMG 和 SHA-256 文件位于 `build/packages/`。
+首次打包时用 Python 3.11 或更新版本创建独立环境。下方命令依次构建通用版、Apple 芯片版和 Intel 版。每个磁盘映像都带「应用程序」快捷方式，挂载后会复查签名与依赖。三份测试 DMG 和各自的 SHA-256 校验文件位于 `build/packages/0.8.8-18/`。
 
 ```sh
 python3 -m venv build/dmg-tools
 build/dmg-tools/bin/python -m pip install -r Tools/dmg-requirements.txt
-./Tools/package-test.sh
+./Tools/package-test.sh --all
 ```
+
+单独打包时，将 `--all` 换成对应的编译参数。不传参数时仅生成通用版。Intel 版已完成静态检查，仍需 Intel 真机播放验证。
 
 ### 运行检查
 

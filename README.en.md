@@ -33,7 +33,15 @@ Use Xcode with the macOS 26 SDK or later, system Python 3 and a compatible libmp
 open build/LznPlayer.app
 ```
 
-To build both architectures, provide libraries for both arm64 and x86_64. The output is a separate app at `build/universal/LznPlayer.app`.
+Choose one build. Use Universal if you are unsure which chip your Mac has. All three require macOS 14 or later and share the same settings. Each specialized build contains only the selected architecture, including its bundled libraries.
+
+| Mac | Build command | Result |
+| --- | --- | --- |
+| Both Apple silicon and Intel | `./build.sh --universal` | `build/universal/LznPlayer.app` |
+| Apple silicon only | `./build.sh --arm64` | `build/arm64/LznPlayer.app` |
+| Intel only | `./build.sh --x86_64` | `build/x86_64/LznPlayer.app` |
+
+For example, build and verify Universal with libraries for both targets.
 
 ```sh
 ./build.sh --universal
@@ -52,7 +60,7 @@ Use Python 3.11 or later for the packaging environment.
 ```sh
 python3 -m venv build/dmg-tools
 build/dmg-tools/bin/python -m pip install -r Tools/dmg-requirements.txt
-./Tools/package-test.sh
+./Tools/package-test.sh --all
 ```
 
-The script checks the mounted app and writes a DMG and a SHA-256 checksum to `build/packages/`. See [dependency and distribution notes](docs/DISTRIBUTION.md) before sharing a build.
+Each image is mounted, checked and saved with its SHA-256 file in `build/packages/0.8.8-18/`. For one image, replace `--all` with `--universal` (the default), `--arm64` or `--x86_64`. See [dependency and distribution notes](docs/DISTRIBUTION.md) before sharing a build.

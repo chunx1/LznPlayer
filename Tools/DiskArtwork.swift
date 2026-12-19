@@ -2,6 +2,7 @@
 import AppKit
 
 let folder = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let edition = CommandLine.arguments[2]
 let width = 660, height = 414
 let spaces = NSColorSpace.sRGB
 func tint(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> NSColor {
@@ -85,6 +86,7 @@ for scale in 1...2 {
     arrow.stroke()
     center("将 LznPlayer 拖入「应用程序」", 317, 16, .medium, .white)
     center("Drag LznPlayer to Applications", 342, 13, .regular, tint(0.75, 0.84, 0.97))
+    center(edition, 391, 11, .medium, tint(0.71, 0.83, 0.98))
     NSGraphicsContext.restoreGraphicsState()
     let file = scale == 2 ? "Install@2x.png" : "Install.png"
     let result = rep.retagging(with: spaces) ?? rep

@@ -5,6 +5,10 @@ import sys
 from pathlib import Path
 
 
+def slices(path):
+    return subprocess.check_output(["lipo", "-archs", path], text=True).split()
+
+
 def dependencies(frameworks, arch):
     # Traverse only reachable libraries. IINA can contain unrelated libraries
     # built for another architecture that otool -arch would reject.
@@ -16,7 +20,7 @@ def dependencies(frameworks, arch):
             if not path.is_file():
                 raise SystemExit(f"缺少 {arch} 依赖 {path}。请检查 IINA_FRAMEWORKS 目录。")
             # otool can silently skip a thin library for the wrong architecture.
-            if arch not in subprocess.check_output(["lipo", "-archs", path], text=True).split():
+            if arch not in slices(path):
                 raise SystemExit(f"{path.name} 不支持 {arch}。请提供包含该架构的 IINA_FRAMEWORKS。")
         links = subprocess.check_output(["otool", "-arch", arch, "-L", *paths], text=True)
         seen.update(pending)
@@ -41,5 +45,14 @@ if __name__ == "__main__":
         required = dependencies(Path(source), arch)
         print(f"{arch} 依赖 {len(required)} 个动态库")
         libraries.update(required)
-    # On APFS cp -c clones data until modified. Signatures remain intact.
-    subprocess.run(["/bin/cp", "-c", *sorted(libraries), destination], check=True)
+    # lipo extracts a signed Mach-O slice without modifying the original library.
+    # Already-thin files (including the Intel-only runtimes) must be copied as-is.
+    copies = []
+    for path in sorted(libraries):
+        if len(architectures) == 1 and len(slices(path)) > 1:
+            subprocess.run(["lipo", path, "-thin", architectures[0],
+                            "-output", Path(destination) / path.name], check=True)
+        else:
+            copies.append(path)
+    if copies:
+        subprocess.run(["/bin/cp", "-c", *copies, destination], check=True)

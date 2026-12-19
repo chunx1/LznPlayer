@@ -2,15 +2,17 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-directory=build
-architectures=("$(uname -m)")
-if [[ $# -eq 1 && $1 == --universal ]]; then
-    directory=build/universal
-    architectures=(arm64 x86_64)
-elif [[ $# -ne 0 ]]; then
-    echo "用法: ./build.sh [--universal]" >&2
+usage() {
+    echo "用法: ./build.sh [--universal | --arm64 | --x86_64]" >&2
     exit 2
-fi
+}
+[[ $# -le 1 ]] || usage
+case ${1-} in
+    "") directory=build; architectures=("$(uname -m)") ;;
+    --universal) directory=build/universal; architectures=(arm64 x86_64) ;;
+    --arm64|--x86_64) directory="build/${1#--}"; architectures=("${1#--}") ;;
+    *) usage ;;
+esac
 
 frameworks="${IINA_FRAMEWORKS:-/Applications/IINA.app/Contents/Frameworks}"
 mpv="$frameworks/libmpv.2.dylib"

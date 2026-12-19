@@ -1,7 +1,7 @@
 """Finder window for the local test image. Run with Tools/package-test.sh."""
 from pathlib import Path
 
-app = Path("build/universal/LznPlayer.app").resolve()
+app = Path(defines["app"]).resolve()
 files = [str(app)]
 icon = str(app / "Contents/Resources/AppIcon.icns")
 background = str(Path(defines["art"]) / "Install.png")

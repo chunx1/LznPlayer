@@ -1,18 +1,28 @@
 #!/bin/bash
-# Stage, mount and verify an ad hoc Universal 2 build. This script never uploads files.
+# Build local test images. Nothing is uploaded.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+usage() {
+    echo "用法: ./Tools/package-test.sh [--universal | --arm64 | --x86_64 | --all]" >&2
+    exit 2
+}
+[[ $# -le 1 ]] || usage
+request=${1:-"--universal"}
+case "$request" in
+    --all) targets=(universal arm64 x86_64) ;;
+    --universal|--arm64|--x86_64) targets=("${request#--}") ;;
+    *) usage ;;
+esac
+
 builder=build/dmg-tools/bin/dmgbuild
 if [[ ! -x "$builder" ]]; then
     echo "请按 README 中的步骤安装本地打包工具 dmgbuild。" >&2
     exit 1
 fi
-./build.sh --universal
-app=build/universal/LznPlayer.app
-version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
-number=$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")
-name="LznPlayer-$version-$number-Universal-Test.dmg"
-mkdir -p build/packages
+version=$(plutil -extract CFBundleShortVersionString raw Info.plist)
+number=$(plutil -extract CFBundleVersion raw Info.plist)
+destination="build/packages/$version-$number"
+mkdir -p "$destination"
 work=$(mktemp -d "$PWD/build/.package.XXXXXXXX")
 mount="$work/volume"
 attached=false
@@ -24,18 +34,33 @@ cleanup() {
 }
 trap cleanup EXIT
 swiftc -O Tools/DiskArtwork.swift -o "$work/Artwork"
-"$work/Artwork" "$work"
-"$builder" -s Tools/dmg-settings.py -D "art=$work" "LznPlayer $version" "$work/$name"
-hdiutil verify "$work/$name" > /dev/null
-mkdir "$mount"
-hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$work/$name" > /dev/null
-attached=true
-[[ $(readlink "$mount/Applications") = /Applications ]]
-[[ -s "$mount/.DS_Store" && -s "$mount/.background.tiff" ]]
-/usr/bin/python3 Tools/check-universal.py "$mount/LznPlayer.app"
-diff -qr "$app" "$mount/LznPlayer.app"
-hdiutil detach "$mount" > /dev/null
-attached=false
-(cd "$work" && shasum -a 256 "$name" > "$name.sha256")
-mv "$work/$name" "$work/$name.sha256" build/packages/
-echo "本机测试包（临时签名，未公证）  $PWD/build/packages/$name"
+mkdir "$work/images"
+
+for arch in "${targets[@]}"; do
+    case "$arch" in
+        universal) label=Universal; edition="Universal  ·  Apple silicon + Intel" ;;
+        arm64) label=AppleSilicon-arm64; edition="Apple silicon  ·  arm64" ;;
+        x86_64) label=Intel-x86_64; edition="Intel  ·  x86_64" ;;
+    esac
+    ./build.sh "--$arch"
+    app="build/$arch/LznPlayer.app"
+    name="LznPlayer-$version-$number-$label-Test.dmg"
+    image="$work/images/$name"
+    "$work/Artwork" "$work" "$edition"
+    "$builder" -s Tools/dmg-settings.py -D "art=$work" -D "app=$app" "LznPlayer $version $label" "$image"
+    hdiutil verify "$image" > /dev/null
+    mkdir -p "$mount"
+    hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$image" > /dev/null
+    attached=true
+    [[ $(readlink "$mount/Applications") = /Applications ]]
+    [[ -s "$mount/.DS_Store" && -s "$mount/.background.tiff" ]]
+    /usr/bin/python3 Tools/check-universal.py --arch "$arch" "$mount/LznPlayer.app"
+    diff -qr "$app" "$mount/LznPlayer.app"
+    hdiutil detach "$mount" > /dev/null
+    attached=false
+    (cd "$work/images" && shasum -a 256 "$name" > "$name.sha256")
+done
+
+# Only replace the requested images after the entire batch has passed verification.
+mv "$work/images/"*.dmg "$work/images/"*.dmg.sha256 "$destination/"
+echo "本机测试包（临时签名，未公证）  $PWD/$destination/"
