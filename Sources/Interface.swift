@@ -1,0 +1,451 @@
+import AppKit
+
+let playerName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "LznPlayer"
+
+func clockText(_ seconds: Double) -> String {
+    let s = seconds.isFinite ? Int(min(max(0, seconds), 359_999_999)) : 0
+    if s >= 3600 { return String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) }
+    return String(format: "%02d:%02d", s / 60, s % 60)
+}
+
+func playerLabel(_ title: String, _ font: NSFont, color: NSColor = .labelColor) -> NSTextField {
+    let label = NSTextField(labelWithString: title)
+    label.font = font
+    label.textColor = color
+    label.alignment = .center
+    label.lineBreakMode = .byTruncatingMiddle
+    label.maximumNumberOfLines = 1
+    return label
+}
+
+final class GlassPane: NSView {
+    let body = NSView()
+    private let glass: NSView
+
+    init(radius: CGFloat) {
+        if #available(macOS 26.0, *) {
+            let effect = NSGlassEffectView()
+            effect.cornerRadius = radius
+            effect.contentView = body
+            glass = effect
+        } else {
+            let effect = NSVisualEffectView()
+            effect.material = .hudWindow
+            effect.blendingMode = .withinWindow
+            effect.state = .active
+            effect.wantsLayer = true
+            effect.layer?.cornerRadius = radius
+            effect.layer?.masksToBounds = true
+            effect.addSubview(body)
+            glass = effect
+        }
+        super.init(frame: .zero)
+        addSubview(glass)
+        updateTint()
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateTint()
+    }
+    private func updateTint() {
+        if #available(macOS 26.0, *), let effect = glass as? NSGlassEffectView {
+            let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            effect.tintColor = dark ? .black.withAlphaComponent(0.34) : .white.withAlphaComponent(0.4)
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+    override func layout() {
+        super.layout()
+        glass.frame = bounds
+        body.frame = bounds
+    }
+}
+
+final class ActionButton: NSButton {
+    var run: ((ActionButton) -> Void)?
+    private var track: NSTrackingArea?
+    private var previousIcon = ""
+    private var hovered = false
+    var highlightedAction = false { didSet { updateHighlight() } }
+
+    init(_ icon: String, _ help: String, size: CGFloat = 15) {
+        super.init(frame: .zero)
+        isBordered = false
+        focusRingType = .none
+        setButtonType(.momentaryChange)
+        title = ""
+        font = .systemFont(ofSize: size, weight: .semibold)
+        contentTintColor = .labelColor
+        wantsLayer = true
+        setIcon(icon, help)
+        target = self
+        action = #selector(pressed)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+    override var acceptsFirstResponder: Bool { false }
+    @objc private func pressed() { run?(self) }
+    func setIcon(_ name: String, _ help: String) {
+        guard previousIcon != name || toolTip != help else { return }
+        previousIcon = name
+        toolTip = help
+        setAccessibilityLabel(help)
+        guard !name.isEmpty else { return }
+        let config = NSImage.SymbolConfiguration(pointSize: font!.pointSize, weight: .medium)
+        image = NSImage(systemSymbolName: name, accessibilityDescription: help)?.withSymbolConfiguration(config)
+        imagePosition = .imageOnly
+    }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let track { removeTrackingArea(track) }
+        let area = NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect,
+            .mouseEnteredAndExited], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        track = area
+    }
+    override func mouseEntered(with event: NSEvent) { hovered = true; updateHighlight() }
+    override func mouseExited(with event: NSEvent) { hovered = false; updateHighlight() }
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); updateHighlight() }
+    private func updateHighlight() {
+        contentTintColor = highlightedAction ? .systemBlue : .labelColor
+        layer?.cornerRadius = min(16, bounds.height/2)
+        layer?.backgroundColor = hovered && isEnabled ? NSColor.labelColor.withAlphaComponent(0.1).cgColor : nil
+    }
+}
+
+final class TransportSlider: NSView {
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .slider }
+    override func accessibilityValue() -> Any? { NSNumber(value: fraction * 100) }
+    override func accessibilityMinValue() -> Any? { NSNumber(value: 0) }
+    override func accessibilityMaxValue() -> Any? { NSNumber(value: 100) }
+    override func accessibilityPerformIncrement() -> Bool { adjust(by: isVolume ? 0.05 : 0.01) }
+    override func accessibilityPerformDecrement() -> Bool { adjust(by: isVolume ? -0.05 : -0.01) }
+    private func adjust(by amount: Double) -> Bool {
+        guard active else { return false }
+        onChange?(min(1, max(0, fraction + amount)), true)
+        return true
+    }
+
+    var fraction: Double = 0 { didSet { if oldValue != fraction { needsDisplay = true } } }
+    var range: (Double?, Double?) = (nil,nil) { didSet { needsDisplay = true } }
+    var active = true { didSet { if active != oldValue { needsDisplay = true } } }
+    var onChange: ((Double, Bool) -> Void)?
+    var onHover: ((Double?) -> Void)?
+    var isVolume = false
+    var mediaDuration: Double = 0
+    var mediaFPS: Double = 0
+    private var fine = ThumbnailFineSeek()
+    var isFineSeeking: Bool { fine.anchor != nil }
+    private(set) var pointerFraction: Double?
+    private(set) var dragging = false
+    private var hovered = false
+    private var track: NSTrackingArea?
+
+    override func draw(_ dirtyRect: NSRect) {
+        let h: CGFloat = (hovered || dragging) && active ? 6 : 4
+        let rect = NSRect(x: 5, y: bounds.midY - h/2, width: max(0, bounds.width - 10), height: h)
+        NSColor.labelColor.withAlphaComponent(active ? 0.22 : 0.11).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: h/2, yRadius: h/2).fill()
+        guard active else { return }
+        let progress = rect.width * min(1, max(0, fraction))
+        NSColor.systemBlue.setFill()
+        NSBezierPath(roundedRect: NSRect(x: rect.minX, y: rect.minY, width: progress, height: h),
+                     xRadius: h/2, yRadius: h/2).fill()
+        for marker in [range.0, range.1].compactMap({$0}) {
+            NSColor.systemOrange.setFill()
+            NSBezierPath(roundedRect: NSRect(x: rect.minX + marker * rect.width - 1.5, y: rect.midY-7,
+                                              width: 3, height: 14), xRadius: 1.5, yRadius: 1.5).fill()
+        }
+        if hovered || dragging || isVolume {
+            NSColor.white.setFill()
+            let thumb = NSBezierPath(ovalIn: NSRect(x: rect.minX + progress - 5, y: rect.midY - 5, width: 10, height: 10))
+            thumb.fill()
+            NSColor.black.withAlphaComponent(0.15).setStroke()
+            thumb.lineWidth = 0.5
+            thumb.stroke()
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let track { removeTrackingArea(track) }
+        let area = NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect,
+                .mouseEnteredAndExited, .mouseMoved], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        track = area
+    }
+    private func value(_ event: NSEvent) -> Double {
+        let x = convert(event.locationInWindow, from: nil).x
+        let raw = min(1, max(0, (x-5) / max(1, bounds.width-10)))
+        pointerFraction = raw
+        return fine.fraction(raw, duration: mediaDuration, shift: !isVolume && event.modifierFlags.contains(.shift))
+    }
+    func resetHover() {
+        fine = ThumbnailFineSeek()
+        pointerFraction = nil
+        onHover?(nil)
+    }
+    func cancelTracking() {
+        dragging = false
+        resetHover()
+        needsDisplay = true
+    }
+    func modifiersChanged(_ flags: NSEvent.ModifierFlags) {
+        guard active, !isVolume, hovered || dragging, let raw = pointerFraction else { return }
+        let shift = flags.contains(.shift)
+        guard shift != isFineSeeking else { return }
+        let target = fine.fraction(raw, duration: mediaDuration, shift: shift)
+        // Switching between fine and normal mode can change the target
+        // without any mouse movement. A hover alone must never seek.
+        if dragging { updateDrag(target) }
+        else { onHover?(target) }
+    }
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        needsDisplay = true
+        if active { onHover?(value(event)) }
+    }
+    override func mouseMoved(with event: NSEvent) { if active { onHover?(value(event)) } }
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        if !dragging { resetHover() }
+        needsDisplay = true
+    }
+    override func mouseDown(with event: NSEvent) {
+        guard active else { return }
+        dragging = true
+        mouseDragged(with: event)
+    }
+    override func mouseDragged(with event: NSEvent) {
+        guard dragging else { return }
+        updateDrag(value(event))
+    }
+    private func updateDrag(_ target: Double) {
+        fraction = target
+        onHover?(target)
+        onChange?(target, false)
+    }
+    override func mouseUp(with event: NSEvent) {
+        guard dragging else { return }
+        dragging = false
+        let target = value(event)
+        fraction = target
+        onChange?(target, true)
+        hovered = bounds.contains(convert(event.locationInWindow, from: nil))
+        if hovered { onHover?(target) } else { resetHover() }
+        needsDisplay = true
+    }
+}
+
+final class Controls: NSView {
+    let elapsed = playerLabel("00:00", .monospacedDigitSystemFont(ofSize: 12, weight: .medium), color: .labelColor)
+    let total = playerLabel("00:00", .monospacedDigitSystemFont(ofSize: 12, weight: .medium), color: .labelColor)
+    let seek = TransportSlider()
+    let volume = TransportSlider()
+    let speaker = ActionButton("speaker.wave.3.fill", "静音  M")
+    let autoNext = ActionButton("play.square.stack", "自动播放下一项", size: 16)
+    let previous = ActionButton("backward.end.fill", "上一个  Page Up", size: 16)
+    let play = ActionButton("play.fill", "播放  空格", size: 23)
+    let next = ActionButton("forward.end.fill", "下一个  Page Down", size: 16)
+    let repeatButton = ActionButton("repeat", "循环播放", size: 16)
+    let speed = ActionButton("", "播放速度  X / Z / C", size: 13)
+    let captions = ActionButton("captions.bubble", "字幕与音轨", size: 17)
+    let list = ActionButton("list.bullet", "播放列表  F6", size: 16)
+    let fullscreen = ActionButton("arrow.up.left.and.arrow.down.right", "进入全屏  回车", size: 15)
+    let open = ActionButton("folder", "打开文件  ⌘O", size: 16)
+    let pane = GlassPane(radius: 27)
+    private let grip = NSBox()
+    private var grab: (start: NSPoint, origin: NSPoint)?
+    private var moving = false
+    var isRepositioning: Bool { grab != nil }
+    var onReposition: ((NSPoint?) -> Void)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        addSubview(pane)
+        elapsed.lineBreakMode = .byClipping
+        total.lineBreakMode = .byClipping
+        elapsed.alignment = .left
+        total.alignment = .right
+        volume.setAccessibilityLabel("音量")
+        seek.setAccessibilityLabel("播放进度")
+        volume.isVolume = true
+        volume.fraction = 0.8
+        seek.active = false
+        speed.title = "1.0×"
+        grip.boxType = .custom
+        grip.borderWidth = 0
+        grip.cornerRadius = 1.5
+        grip.fillColor = NSColor.labelColor.withAlphaComponent(0.33)
+        grip.setAccessibilityElement(false)
+        pane.body.addSubview(grip)
+        setAccessibilityHelp("拖动空白处或时间移动控制栏，双击恢复底部居中")
+        [elapsed, total, seek, volume, speaker, autoNext, previous, play, next, repeatButton,
+         speed, captions, list, fullscreen, open]
+            .forEach { pane.body.addSubview($0) }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    // Keep clicks and scrubbing inside their native controls. Time labels and
+    // the glass background share one drag surface, including on macOS 26.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        var view: NSView? = hit
+        while let child = view, child !== self {
+            if child is NSButton || child is TransportSlider { return hit }
+            view = child.superview
+        }
+        return self
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        // Only show the open hand in the free parts of each row.
+        let items = pane.body.subviews.filter { !$0.isHidden && ($0 is NSButton || $0 is TransportSlider) }
+            .map(\.frame).sorted { $0.minX < $1.minX }
+        let edges = ([bounds.minY, bounds.maxY] + items.flatMap { [$0.minY, $0.maxY] }).sorted()
+        for (lo, hi) in zip(edges, edges.dropFirst()) where hi > lo {
+            var left = bounds.minX
+            func gap(to right: CGFloat) {
+                guard right > left else { return }
+                addCursorRect(NSRect(x: left, y: lo, width: right - left, height: hi - lo), cursor: .openHand)
+            }
+            for rect in items where rect.maxY > lo && rect.minY < hi {
+                gap(to: rect.minX)
+                left = max(left, rect.maxX)
+            }
+            gap(to: bounds.maxX)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        endRepositioning()
+        seek.resetHover()
+        if event.clickCount == 2 { onReposition?(nil); return }
+        grab = (event.locationInWindow, frame.origin)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let grab else { return }
+        let dx = event.locationInWindow.x - grab.start.x
+        let dy = event.locationInWindow.y - grab.start.y
+        if !moving {
+            guard hypot(dx, dy) >= 3 else { return }
+            moving = true
+            NSCursor.closedHand.push()
+        }
+        onReposition?(NSPoint(x: grab.origin.x + dx, y: grab.origin.y + dy))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if moving { mouseDragged(with: event) }
+        endRepositioning()
+    }
+
+    func endRepositioning() {
+        if moving { NSCursor.pop() }
+        moving = false
+        grab = nil
+    }
+
+    override func layout() {
+        super.layout()
+        pane.frame = bounds
+        let w = bounds.width
+        grip.frame = NSRect(x: round(w / 2) - 15, y: 4, width: 30, height: 3)
+        let digits = max(elapsed.stringValue.count, total.stringValue.count)
+        let ticks: CGFloat = digits <= 5 ? 50 : (digits <= 8 ? 72 : 88)
+        elapsed.frame = NSRect(x: 22, y: 47, width: ticks, height: 21)
+        total.frame = NSRect(x: w - ticks - 22, y: 47, width: ticks, height: 21)
+        seek.frame = NSRect(x: 21 + ticks, y: 48, width: w - 42 - ticks * 2, height: 24)
+        let compact = w < 490
+        let mini = w < 390
+        let narrow = w < 324
+        let delta: CGFloat = narrow ? 32 : (w < 560 ? 36 : 44)
+        // Keep the entire transport group visible even for portrait videos.
+        let mid = compact ? round(w/2) - (narrow ? 16 : 14) : min(round(w/2), w - 190 - 2 * delta)
+        func place(_ button: NSView, _ center: CGFloat, _ width: CGFloat? = nil) {
+            let width = width ?? (narrow ? 30 : 34)
+            button.frame = NSRect(x: center - width/2, y: 10, width: width, height: 34)
+        }
+        place(open, 32)
+        open.isHidden = w < 530
+        let audioX: CGFloat = open.isHidden ? 30 : 72
+        place(speaker, audioX)
+        volume.isHidden = mini
+        volume.frame = NSRect(x: audioX + 17, y: 14, width: max(32, min(92, mid - 2 * delta - audioX - 39)), height: 26)
+        place(autoNext, mid - delta * 2)
+        place(previous, mid - delta)
+        place(play, mid, narrow ? 34 : 38)
+        place(next, mid + delta)
+        place(repeatButton, mid + delta * 2)
+        place(fullscreen, w - (narrow ? 29 : 31))
+        place(list, w - (narrow ? 61 : 66))
+        place(captions, w - 101)
+        captions.isHidden = mini
+        place(speed, w - 145, 48)
+        speed.isHidden = compact
+        window?.invalidateCursorRects(for: self)
+    }
+}
+
+final class Welcome: NSView {
+    let mark = NSImageView()
+    let title = playerLabel(playerName, .systemFont(ofSize: 31, weight: .bold))
+    let hint = playerLabel("拖入视频、音频或文件夹", .systemFont(ofSize: 13), color: .secondaryLabelColor)
+    let open = NSButton(title: "打开文件", target: nil, action: nil)
+    let recent = ActionButton("clock.arrow.circlepath", "最近播放", size: 16)
+    var onOpen: (() -> Void)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        mark.image = NSImage(named: "Mark")
+        mark.imageScaling = .scaleProportionallyUpOrDown
+        open.bezelStyle = .rounded
+        open.controlSize = .large
+        open.bezelColor = .systemBlue
+        open.contentTintColor = .white
+        open.font = .systemFont(ofSize: 14, weight: .semibold)
+        open.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+        open.imagePosition = .imageLeading
+        open.toolTip = "打开文件或文件夹  ⌘O"
+        open.target = self
+        open.action = #selector(choose)
+        [mark, title, hint, open, recent].forEach { addSubview($0) }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func choose() { onOpen?() }
+    override func layout() {
+        super.layout()
+        let x = round(bounds.midX), y = round(bounds.midY)
+        mark.frame = NSRect(x: x-46, y: y+22, width: 92, height: 92)
+        title.frame = NSRect(x: 0, y: y-29, width: bounds.width, height: 40)
+        hint.frame = NSRect(x: 0, y: y-54, width: bounds.width, height: 20)
+        open.frame = NSRect(x: x - (recent.isHidden ? 70 : 91), y: y-118, width: 140, height: 43)
+        recent.frame = NSRect(x: x+54, y: y-112, width: 32, height: 32)
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit is NSButton ? hit : nil
+    }
+}
+
+final class Backdrop: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        bounds.fill()
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let wash = NSGradient(colors: [NSColor.systemBlue.withAlphaComponent(dark ? 0.14 : 0.10),
+                                       NSColor.systemIndigo.withAlphaComponent(0.04),
+                                       NSColor.systemBlue.withAlphaComponent(0)])!
+        wash.draw(in: bounds, relativeCenterPosition: NSPoint(x: 0, y: 0.30))
+    }
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}

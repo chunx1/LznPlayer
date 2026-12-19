@@ -1,0 +1,17 @@
+/build/
+.DS_Store
+__pycache__/
+*.py[cod]
+*.dmg
+*.app/
+*.pkg
+*.dylib
+*.xcuserstate
+xcuserdata/
+.env
+.env.*
+*.p12
+*.p8
+*.key
+*.pem
+*.provisionprofile

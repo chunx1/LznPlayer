@@ -1,0 +1,69 @@
+import AppKit
+
+extension DropIntegration {
+    /// Exercise the real slider callbacks and mpv in the hidden test window.
+    @MainActor static func checkTimelineGestures(_ player: PlayerController, _ media: URL) {
+        let slider = player.bar.seek, preview = player.ui.preview, engine = player.engine
+        func mouse(_ type: NSEvent.EventType, _ fraction: Double, shift: Bool = false, outside: Bool = false) -> NSEvent {
+            let point = NSPoint(x: 5 + fraction * (slider.bounds.width - 10),
+                                y: outside ? slider.bounds.maxY + 12 : slider.bounds.midY)
+            return NSEvent.mouseEvent(with: type, location: slider.convert(point, to: nil),
+                                      modifierFlags: shift ? .shift : [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                      windowNumber: player.window.windowNumber, context: nil, eventNumber: 0,
+                                      clickCount: 1, pressure: 1)!
+        }
+        func displays(_ view: NSView, _ time: String) -> Bool {
+            if view.isHidden { return false }
+            if let text = view as? NSTextField { return text.stringValue.contains(time) }
+            return view.subviews.contains { displays($0, time) }
+        }
+        func settled(_ seconds: Double) {
+            wait("The main frame did not settle at the preview time") {
+                player.settleTimer == nil && engine.getString("seeking") == "no"
+                    && abs(engine.getDouble("time-pos") - seconds) < 0.01
+            }
+            precondition(player.bar.elapsed.stringValue == clockText(seconds))
+        }
+
+        player.open([media])
+        wait("Long timeline fixture failed to load") {
+            player.loaded && player.active == media && abs(player.duration - 240) < 0.001
+        }
+        player.pause(true)
+        player.seek(to: 42)
+        settled(42)
+        player.ui.layoutSubtreeIfNeeded()
+        precondition(slider.mediaFPS == 60)
+
+        slider.mouseEntered(with: mouse(.mouseMoved, 0.5))
+        slider.modifiersChanged(.shift)
+        slider.mouseMoved(with: mouse(.mouseMoved, 0.75, shift: true))
+        precondition(displays(preview, "02:30") && !slider.dragging && player.time == 42)
+        slider.modifiersChanged([])
+        precondition(displays(preview, "03:00") && player.time == 42)
+
+        slider.mouseDown(with: mouse(.leftMouseDown, 0.5))
+        slider.modifiersChanged(.shift)
+        slider.mouseDragged(with: mouse(.leftMouseDragged, 0.75, shift: true))
+        settled(150)
+        precondition(displays(preview, "02:30") && slider.pointerFraction == 0.75)
+        slider.modifiersChanged([]) // No movement or mouse-up until the new frame is ready.
+        settled(180)
+        precondition(slider.dragging && displays(preview, "03:00") && slider.fraction == 0.75)
+        slider.mouseUp(with: mouse(.leftMouseUp, 0.75, outside: true))
+        precondition(!slider.dragging && slider.pointerFraction == nil && preview.isHidden && player.paused)
+
+        slider.mouseDown(with: mouse(.leftMouseDown, 1))
+        slider.mouseUp(with: mouse(.leftMouseUp, 1))
+        settled(240 - 1.0 / 60)
+        player.time = engine.getDouble("time-pos")
+        player.updateTime()
+        precondition(slider.pointerFraction == 1 && slider.fraction == 1)
+        precondition(displays(preview, "03:59") && player.bar.elapsed.stringValue == "03:59")
+        precondition(player.bar.total.stringValue == "04:00")
+        slider.mouseExited(with: mouse(.mouseMoved, 1, outside: true))
+        precondition(preview.isHidden && slider.pointerFraction == nil)
+        player.stop()
+        print("Timeline gestures passed: hover, Shift drag, modifier release, exit and the last frame")
+    }
+}

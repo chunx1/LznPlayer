@@ -1,0 +1,315 @@
+import AppKit
+
+/// Synthetic destination callbacks only. No system cursor events, drag session
+/// or shared clipboard are involved.
+private final class FileDrag: NSObject, NSDraggingInfo {
+    var draggingDestinationWindow: NSWindow?
+    var draggingLocation: NSPoint = .zero
+    let draggingPasteboard = NSPasteboard.withUniqueName()
+    var draggingSource: Any?
+    var draggingSourceOperationMask: NSDragOperation = .copy
+    var draggingSequenceNumber = 1
+    var draggedImageLocation: NSPoint { draggingLocation }
+    var draggedImage: NSImage? { nil }
+    var draggingFormation: NSDraggingFormation = .default
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 0
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    func resetSpringLoading() {}
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?,
+                                classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+                                using block: @escaping (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+
+    func setFiles(_ files: [URL]) {
+        draggingSequenceNumber += 1
+        draggingPasteboard.clearContents()
+        let entries = files.map { file -> NSPasteboardItem in
+            let item = NSPasteboardItem()
+            precondition(item.setString(file.absoluteString, forType: .fileURL))
+            return item
+        }
+        precondition(draggingPasteboard.writeObjects(entries))
+    }
+}
+
+@main enum DropIntegration {
+    @MainActor static func wait(_ message: String, until ready: () -> Bool) {
+        let deadline = Date(timeIntervalSinceNow: 6)
+        while !ready() {
+            precondition(deadline.timeIntervalSinceNow > 0, message)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        }
+    }
+
+    @MainActor static func main() {
+        precondition(Bundle.main.bundleIdentifier == nil && ProcessInfo.processInfo.processName.hasPrefix("MotDropTests-"))
+        let dir = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true).standardizedFileURL
+        func file(_ name: String) -> URL { dir.appendingPathComponent(name, isDirectory: false) }
+        let primary = file("主视频.mp4"), side = file("侧栏.mp4"), extra = file("追加.mp4")
+        let replacement = file("替换.mp4"), subtitle = file("手动.srt")
+        let folder = dir.appendingPathComponent("队列", isDirectory: true)
+        let episode2 = file("队列/第 2 集.mp4"), episode10 = file("队列/第 10 集.mp4")
+
+        // No application delegate, applicationDidFinishLaunching or window ordering.
+        let app = NSApplication.shared
+        _ = app.setActivationPolicy(.prohibited)
+        precondition(app.activationPolicy() == .prohibited)
+        let defaults = UserDefaults.standard
+        defaults.register(defaults: AdvancedMedia.defaults)
+        defaults.register(defaults: SubtitleOptions.defaults)
+        defaults.register(defaults: ["remember": false, "playlist.persist": false, "siblings": false,
+                                     "subtitle.autoMatch": false, "autoNext": false])
+        let player = PlayerController()
+        let surface = player.ui
+        let engine = player.engine
+        let window = PlayerWindow(contentRect: surface.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        player.window = window
+        window.contentView = surface
+        AdvancedPanel.register(sections: player.advancedSections(), defaults: defaults)
+        precondition(player.advancedSections().map(\.id) == [
+            "playback", "video", "audio", "subtitles", "window", "playlist", "capture", "privacy", "performance"
+        ])
+        player.applyWindowStyle()
+        precondition(window.styleMask.contains(.titled))
+        surface.layoutSubtreeIfNeeded()
+        player.connectUI()
+        let appMenu = player.menu(.app)
+        precondition(surface.welcome.title.stringValue == "LznPlayer" && appMenu.title == "LznPlayer")
+        for title in ["关于 LznPlayer", "隐藏 LznPlayer", "退出 LznPlayer"] {
+            precondition(appMenu.item(withTitle: title) != nil)
+        }
+        // Inspect the two links without opening a browser or the mail client.
+        precondition(player.menu(.help).item(withTitle: "联系作者…") != nil)
+        let about = player.aboutPanel.window!.contentView!
+        let fields = about.subviews.compactMap { $0 as? NSTextField }
+        let links = fields.filter(\.isSelectable).compactMap { field -> URL? in
+            precondition(about.bounds.contains(field.frame))
+            return field.attributedStringValue.attribute(.link, at: 0, effectiveRange: nil) as? URL
+        }
+        precondition(links.map(\.absoluteString).sorted() == [
+            "https://github.com/chunx1", "mailto:lznsupport@comprehensiveworld.store"
+        ])
+        precondition(fields.contains { $0.stringValue == AboutPanel.support && $0.isSelectable })
+        player.setRepresentedFile()
+        precondition(window.title == "LznPlayer")
+        precondition(!window.isVisible && !player.library.persistsQueue && !defaults.bool(forKey: "remember"))
+        var loads = 0
+        engine.eventHandler = { [weak player] event, detail in
+            if event == "file-loaded" { loads += 1 }
+            player?.event(event, detail)
+        }
+        player.ready = engine.start()
+        precondition(player.ready && engine.setString("ao", value: "null") && engine.setString("mute", value: "yes"))
+        let drag = FileDrag()
+        drag.draggingDestinationWindow = window
+        defer {
+            drag.draggingPasteboard.releaseGlobally()
+            surface.playlist.setOpen(false)
+            engine.eventHandler = nil
+            engine.shutdown()
+        }
+
+        var routes: [DropTarget] = []
+        let handler = surface.onDrop!
+        surface.onDrop = { files, target in
+            routes.append(target)
+            handler(files, target)
+        }
+        func location(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+            surface.convert(NSPoint(x: x, y: y), to: nil)
+        }
+        var upper: NSPoint { location(surface.videoBounds.midX, surface.videoBounds.midY + 50) }
+        var lower: NSPoint { location(surface.videoBounds.midX, surface.videoBounds.midY - 50) }
+        func drop(_ files: [URL], at point: NSPoint, expecting target: DropTarget) {
+            let prior = routes.count
+            drag.setFiles(files)
+            drag.draggingLocation = target == .play ? lower : upper
+            precondition(surface.draggingEntered(drag) == .copy && !surface.dropOverlay.isHidden)
+            drag.draggingLocation = point
+            precondition(surface.draggingUpdated(drag) == .copy)
+            precondition(surface.performDragOperation(drag))
+            precondition(routes.count == prior + 1 && routes.last == target)
+            precondition(surface.dropOverlay.isHidden && !surface.performDragOperation(drag))
+            surface.concludeDragOperation(drag)
+        }
+
+        drag.setFiles([file("队列/忽略.txt")])
+        precondition(surface.draggingEntered(drag).isEmpty && surface.dropOverlay.isHidden)
+        drag.setFiles([primary])
+        drag.draggingLocation = upper
+        precondition(surface.draggingEntered(drag) == .copy)
+        surface.draggingExited(drag)
+        precondition(!surface.performDragOperation(drag) && surface.dropOverlay.isHidden && routes.isEmpty)
+
+        drop([folder], at: lower, expecting: .append)
+        wait("Lower drop should only enqueue, in natural order") { player.library.items == [episode2, episode10] }
+        precondition(player.active == nil && player.library.current == nil && !player.loaded && loads == 0)
+        precondition(!surface.sidebar.isHidden && surface.sidebarWidth > 0)
+        drop([primary], at: upper, expecting: .play)
+        wait("Upper drop should play and replace, even with --start-paused") {
+            player.loaded && engine.getString("pause") == "no" && engine.getDouble("time-pos") > 0.04
+        }
+        precondition(player.library.items == [primary] && player.active == primary && loads == 1)
+        precondition(engine.getString("path") == primary.path)
+        player.pause(true)
+        player.seek(to: 2)
+        wait("Could not establish a paused position") {
+            engine.getString("pause") == "yes" && abs(engine.getDouble("time-pos") - 2) < 0.05
+        }
+
+        // A second append dispatched before the first scan finishes must not
+        // cancel it. Even the upper part of the sidebar means append.
+        drop([folder], at: lower, expecting: .append)
+        let sidebarTop = location(surface.videoBounds.maxX + 12, surface.videoBounds.maxY - 30)
+        drop([side, primary], at: sidebarTop, expecting: .append)
+        wait("Consecutive lower/side drops lost, reordered or duplicated a file") {
+            player.library.items == [primary, episode2, episode10, side]
+        }
+        precondition(player.active == primary && player.library.current == primary && player.paused && loads == 1)
+        precondition(engine.getString("pause") == "yes" && abs(engine.getDouble("time-pos") - 2) < 0.05)
+
+        // The list's private row marker must never become an external video drop.
+        let panel = surface.playlist
+        let scroll = panel.subviews.compactMap { $0 as? NSScrollView }.first!
+        let table = scroll.documentView as! NSTableView
+        func checkDirectory(_ row: Int, file: URL) {
+            surface.layoutSubtreeIfNeeded()
+            let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true)!
+            cell.layoutSubtreeIfNeeded()
+            let labels = cell.subviews.compactMap { $0 as? NSTextField }
+            let caption = labels.first { $0.stringValue == "文件地址" }!
+            let path = file.deletingLastPathComponent().path
+            let directory = labels.first { $0.stringValue == (path as NSString).abbreviatingWithTildeInPath }!
+            precondition(directory.toolTip == path && directory.maximumNumberOfLines == 1)
+            precondition(directory.lineBreakMode == .byTruncatingMiddle && directory.frame.width > 0)
+            precondition(caption.frame.width > 0 && caption.frame.maxX <= directory.frame.minX)
+        }
+        func contextMenu(at point: NSPoint) -> NSMenu {
+            let click = NSEvent.mouseEvent(with: .rightMouseDown, location: table.convert(point, to: nil),
+                                           modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                           windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                           clickCount: 1, pressure: 1)!
+            return table.menu(for: click)!
+        }
+        checkDirectory(0, file: primary)
+        checkDirectory(1, file: episode2)
+        precondition(table.action == nil && table.doubleAction != nil && table.target === panel)
+        table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        precondition(player.library.current == primary && player.paused && loads == 1)
+        let title = PlayerAction.revealFile.title
+        let row = table.rect(ofRow: 1)
+        let item = contextMenu(at: NSPoint(x: row.midX, y: row.midY)).item(withTitle: title)!
+        precondition(item.representedObject as? URL == episode2)
+        precondition(contextMenu(at: NSPoint(x: row.midX, y: -1)).item(withTitle: title) == nil)
+
+        let rowMarker = panel.tableView(table, pasteboardWriterForRow: 0)!
+        drag.draggingPasteboard.clearContents()
+        precondition(drag.draggingPasteboard.writeObjects([rowMarker]))
+        drag.draggingSource = table
+        drag.draggingSourceOperationMask = .move
+        precondition(surface.draggingEntered(drag).isEmpty && surface.dropOverlay.isHidden)
+        precondition(panel.tableView(table, validateDrop: drag, proposedRow: 4, proposedDropOperation: .above) == .move)
+        precondition(panel.tableView(table, acceptDrop: drag, row: 4, dropOperation: .above))
+        precondition(player.library.items == [episode2, episode10, side, primary] && player.library.current == primary)
+        checkDirectory(0, file: episode2)
+        precondition(table.selectedRow == 0, "Selection must follow the URL across reordering")
+        // Reorder while the menu is open. Capture the Finder request without
+        // opening any real windows or revealing the user's own media.
+        let originalReveal = panel.onRevealFile
+        var revealed: URL?
+        panel.onRevealFile = { revealed = $0 }
+        precondition(app.sendAction(item.action!, to: item.target, from: item))
+        precondition(revealed == episode2 && player.active == primary && player.paused && loads == 1)
+        panel.onRevealFile = originalReveal
+        panel.onRevealFile?(file("未连接的磁盘/缺失.mp4"))
+        wait("Missing files should show a message without changing playback") {
+            !surface.toast.isHidden && surface.toastText.stringValue.contains("找不到文件")
+        }
+        precondition(player.active == primary && player.paused && loads == 1)
+        drag.draggingSource = nil
+        drag.draggingSourceOperationMask = .copy
+
+        drop([subtitle], at: lower, expecting: .subtitle)
+        wait("Subtitle-only drop did not attach to the current video") { engine.getDouble("track-list/count") > 1 }
+        precondition(player.library.items.count == 4 && player.active == primary && player.paused)
+        player.pause(false)
+        drop([extra], at: lower, expecting: .append)
+        wait("Appending during playback should preserve playback") {
+            player.library.items.last == extra && engine.getDouble("time-pos") > 2.1
+        }
+        precondition(player.active == primary && !player.paused && loads == 1)
+        drop([replacement], at: location(surface.videoBounds.midX, surface.videoBounds.midY), expecting: .play)
+        wait("Midline drop should replace the queue and play") {
+            player.loaded && player.active == replacement && engine.getDouble("time-pos") > 0.04
+        }
+        precondition(player.library.items == [replacement] && !player.paused && loads == 2)
+        precondition(!window.isVisible && !app.isActive)
+        print("Drop integration passed: cancel, lower enqueue, upper play, sidebar, reorder, subtitles and replacement")
+
+        defaults.set(true, forKey: "window.pauseOnMinimize")
+        player.windowDidMiniaturize(Notification(name: NSWindow.didMiniaturizeNotification, object: window))
+        precondition(player.paused)
+        player.seek(to: 1.5)
+        for _ in 0..<6 { player.jump(1) }
+        wait("Rapid nudges must settle on accumulated target") {
+            player.settleTimer == nil && abs(engine.getDouble("time-pos") - 7.5) < 0.03
+        }
+        player.scrub(0.25, false)
+        wait("Holding the slider should refine to a frame") {
+            player.settleTimer == nil && abs(engine.getDouble("time-pos") - 5) < 0.03
+        }
+        player.scrub(0.25, true)
+        precondition(player.paused && !player.pacing.dragging)
+        player.scrub(0.33, false)
+        player.scrub(0.35, true)
+        wait("A quick click must be precise") { abs(engine.getDouble("time-pos") - 7) < 0.03 }
+        precondition(player.paused && player.settleTimer == nil)
+        let startFrame = window.frame
+        player.applyAdvanced("window.mini")
+        precondition(surface.miniMode && surface.sidebar.isHidden && !window.styleMask.contains(.titled))
+        player.applyAdvanced("window.mini")
+        precondition(!surface.miniMode && !surface.sidebar.isHidden && window.styleMask.contains(.titled))
+        precondition(window.frame == startFrame && player.paused && player.active == replacement && loads == 2)
+        player.toggleInfo()
+        player.toggleMiniPlayer()
+        precondition(surface.miniMode && surface.info.isHidden)
+        player.toggleInfo()
+        precondition(!surface.miniMode && !surface.info.isHidden && !surface.sidebar.isHidden)
+        surface.show("播放速度  1.5×")
+        surface.layoutSubtreeIfNeeded()
+        precondition(!surface.info.frame.intersects(surface.toast.frame))
+        player.toggleInfo()
+        precondition(surface.info.isHidden)
+        defaults.set(true, forKey: "window.borderless")
+        player.applyAdvanced("window.borderless")
+        precondition(!window.styleMask.contains(.titled))
+        defaults.removeObject(forKey: "window.borderless")
+        player.applyAdvanced("reset.window")
+        precondition(window.styleMask.contains(.titled))
+
+        defaults.set(2, forKey: "capture.count")
+        defaults.set(0.25, forKey: "capture.interval")
+        player.startBurst(in: dir)
+        precondition(player.captureTimer != nil)
+        player.pause(false)
+        wait("Burst did not finish") { player.captureTimer == nil }
+        let images = try! FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "png" }
+        precondition(images.count == 2 && images.allSatisfy { NSImage(contentsOf: $0) != nil })
+        player.applyAdvanced("playback.timer")
+        precondition(player.stopTimer != nil)
+        player.stopTimer?.fire()
+        precondition(player.stopTimer == nil && player.active == nil && !window.isVisible && !app.isActive)
+        print("Advanced controls passed: minimize, floating player, restore, borderless, PNG burst and stop timer")
+        checkPlaybackHistory(player, primary, side, extra)
+        checkTabs(player, primary, side, extra)
+        checkTimelineGestures(player, file("完整时间轴.mp4"))
+        checkPreviewLayout(player, primary)
+        checkControlBar(player, primary, side)
+        checkPlaybackIndicator(player, primary)
+        checkPlaylistClicks(player, primary, side)
+        checkPlaybackOrder(player, primary, side)
+        precondition(!window.isVisible && !app.isActive)
+    }
+}
