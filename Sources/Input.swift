@@ -59,7 +59,8 @@ extension PlayerController {
 
     func handleKey(_ event: NSEvent) -> Bool {
         if event.keyCode == 53 {
-            if miniState != nil { toggleMiniPlayer() }
+            if !bar.markerPopup.isHidden { bar.markerPopup.dismiss() }
+            else if miniState != nil { toggleMiniPlayer() }
             else if !ui.sidebar.isHidden { togglePlaylist() }
             else if !ui.info.isHidden { toggleInfo() }
             else if fullScreen { toggleFullScreen() }
@@ -131,7 +132,9 @@ extension PlayerController {
         case .previousTab: cycleTab(-1)
         case .nextTab: cycleTab(1)
         case .fullScreen: toggleFullScreen()
-        case .playlist: togglePlaylist()
+        case .playlist: toggleSidebarTab(markers: false)
+        case .markers: toggleSidebarTab(markers: true)
+        case .markClip: markClip()
         case .info: toggleInfo()
         case .pin: pin()
         case .open: choose()
@@ -139,6 +142,11 @@ extension PlayerController {
         case .openSubtitle: if loaded { choose(subtitles: true) }
         case .revealFile:
             if let active { revealInFinder(active) }
+        case .feedback:
+            if !openFeedbackPage(AboutPanel.feedbackURL) {
+                aboutPanel.showWindow(nil)
+                ui.show("无法打开浏览器，请通过邮件反馈")
+            }
         case .preferences: preferences.show()
         case .menu:
             reveal()
@@ -159,6 +167,7 @@ extension PlayerController {
         updateSpeaker()
         setFullScreenIcon()
         ui.tabBar.setDuplicateHint(hint("在新标签页中打开当前视频", .duplicateTab))
+        updateMarkerButton()
         bar.list.setIcon("list.bullet", hint("播放列表", .playlist))
         bar.previous.setIcon("backward.end.fill", hint("上一个", .previous))
         bar.next.setIcon("forward.end.fill", hint("下一个", .next))

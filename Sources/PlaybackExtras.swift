@@ -87,6 +87,7 @@ extension PlayerController {
         invalidateFileScans()
         if !library.isPrivateSession { savePosition() }
         library.isPrivateSession.toggle()
+        loadMarkers()
         clearJumpHistory()
         updateRecent()
         setRepresentedFile()

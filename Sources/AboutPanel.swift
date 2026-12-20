@@ -5,8 +5,33 @@ final class AboutPanel: NSWindowController {
     static let author = "chunx1"
     static let support = "lznsupport@comprehensiveworld.store"
 
+    // Build the same draft for everyone using this release. Never include the
+    // current media, system configuration, local paths or logs in the URL.
+    static let feedbackURL: URL = {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "开发版"
+        var url = URLComponents()
+        url.scheme = "https"
+        url.host = "github.com"
+        url.path = "/\(author)/LznPlayer/issues/new"
+        url.queryItems = [URLQueryItem(name: "body", value: """
+        <!-- 请勿附上私人视频、完整文件路径、账号或敏感信息。 -->
+        **问题或建议**
+
+
+        **复现步骤或使用场景**
+
+
+        **期望的结果**
+
+
+        LznPlayer \(version)
+        """)]
+        return url.url!
+    }()
+    static let feedbackHint = "打开 LznPlayer 的新建 Issue 页面。需要仓库访问权限，也可以通过邮件反馈。"
+
     init() {
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 382, height: 308),
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 382, height: 348),
                             styleMask: [.titled, .closable, .fullSizeContentView],
                             backing: .buffered, defer: false)
         super.init(window: panel)
@@ -20,7 +45,7 @@ final class AboutPanel: NSWindowController {
 
         let icon = NSImageView(image: NSApp.applicationIconImage)
         icon.imageScaling = .scaleProportionallyUpOrDown
-        icon.frame = NSRect(x: 143, y: 190, width: 96, height: 96)
+        icon.frame = NSRect(x: 143, y: 230, width: 96, height: 96)
         root.addSubview(icon)
 
         func label(_ text: String, y: CGFloat, font: NSFont, color: NSColor,
@@ -34,7 +59,8 @@ final class AboutPanel: NSWindowController {
                 field.attributedStringValue = NSAttributedString(string: text, attributes: [
                     .link: destination, .font: font, .foregroundColor: NSColor.linkColor
                 ])
-                field.toolTip = destination.scheme == "mailto" ? "点击写邮件，或选中地址复制" : "在 GitHub 查看作者"
+                if destination == Self.feedbackURL { field.toolTip = Self.feedbackHint }
+                else { field.toolTip = destination.scheme == "mailto" ? "点击写邮件，或选中地址复制" : "在 GitHub 查看作者" }
             }
             field.sizeToFit()
             field.setFrameOrigin(NSPoint(x: round((root.bounds.width - field.frame.width) / 2), y: y))
@@ -44,16 +70,18 @@ final class AboutPanel: NSWindowController {
         let info = Bundle.main.infoDictionary ?? [:]
         let version = info["CFBundleShortVersionString"] as? String ?? "开发版"
         let build = info["CFBundleVersion"] as? String
-        label(playerName, y: 159, font: .systemFont(ofSize: 24, weight: .semibold), color: .labelColor)
-        label(version + (build.map { " (\($0))" } ?? ""), y: 137,
+        label(playerName, y: 199, font: .systemFont(ofSize: 24, weight: .semibold), color: .labelColor)
+        label(version + (build.map { " (\($0))" } ?? ""), y: 177,
               font: .systemFont(ofSize: 13), color: .secondaryLabelColor)
 
-        let rule = NSBox(frame: NSRect(x: 48, y: 117, width: 286, height: 1))
+        let rule = NSBox(frame: NSRect(x: 48, y: 157, width: 286, height: 1))
         rule.boxType = .separator
         root.addSubview(rule)
-        label("作者 · \(Self.author)", y: 85, font: .systemFont(ofSize: 13, weight: .medium),
+        label("作者 · \(Self.author)", y: 125, font: .systemFont(ofSize: 13, weight: .medium),
               color: .labelColor, link: "https://github.com/\(Self.author)")
-        label(Self.support, y: 58, font: .systemFont(ofSize: 14),
+        label("在 GitHub 提交反馈 ↗", y: 92, font: .systemFont(ofSize: 14, weight: .medium),
+              color: .labelColor, link: Self.feedbackURL.absoluteString)
+        label(Self.support, y: 62, font: .systemFont(ofSize: 14),
               color: .labelColor, link: "mailto:\(Self.support)")
         label(info["NSHumanReadableCopyright"] as? String ?? Self.author, y: 22,
               font: .systemFont(ofSize: 11), color: .secondaryLabelColor)

@@ -30,7 +30,6 @@ extension DropIntegration {
             ui.showTabs(true)
             ui.layoutSubtreeIfNeeded()
             player.placeSubtitles()
-            ui.refreshPreviewCaptions()
         }
         func cue(_ seconds: Double, lines: Int) {
             player.seek(to: seconds)
@@ -39,56 +38,62 @@ extension DropIntegration {
                 return abs(engine.getDouble("time-pos") - seconds) < 0.03 &&
                     engine.getString("seeking") == "no" && text.split(separator: "\n").count == lines
             }
-            ui.refreshPreviewCaptions()
         }
         func hover(_ width: CGFloat) {
             ui.hover(0.5, duration: player.duration, file: media, width: width)
             ui.layoutSubtreeIfNeeded()
         }
-        func gap() -> CGFloat {
+        func anchoredFrame() -> CGRect {
+            ui.layoutSubtreeIfNeeded()
             let frame = ui.preview.frame
             precondition(!ui.preview.isHidden && !frame.isEmpty && ui.videoBounds.contains(frame))
             precondition(!ui.tabBar.isHidden && frame.maxY <= ui.tabBar.frame.minY)
-            precondition(frame.minY >= ui.controls.frame.maxY + 6)
-            return frame.minY - ui.controls.frame.maxY
+            precondition(frame.minY == ui.controls.frame.maxY + 6)
+            return frame
         }
 
         resize(1647, 926)
         cue(5, lines: 0)
         hover(200)
-        precondition(gap() == 6)
-        // Keep the pointer still. The player's current cue drives clearance.
-        cue(2, lines: 1)
-        let single = gap()
-        precondition(single > 6)
-        cue(5, lines: 0)
-        precondition(gap() == 6)
-        cue(8, lines: 2)
-        let double = gap()
-        precondition(double > single)
+        let plain = anchoredFrame()
+        precondition(plain.width == 200 && plain.height == 136)
+        precondition(ui.subviews.firstIndex(of: ui.preview)! > ui.subviews.firstIndex(of: engine)!)
+        // The preview should cover, rather than move around, rendered cues.
+        // Re-hover to exercise the layout even if the pointer has not moved.
+        for (second, lines) in [(2.0, 1), (5.0, 0), (8.0, 2)] {
+            cue(second, lines: lines)
+            hover(200)
+            precondition(anchoredFrame() == plain)
+        }
         player.toggleSubtitles()
-        ui.refreshPreviewCaptions()
-        precondition(gap() == 6)
+        precondition(anchoredFrame() == plain)
         player.toggleSubtitles()
-        ui.refreshPreviewCaptions()
-        precondition(gap() == double)
+        precondition(anchoredFrame() == plain)
 
         resize(480, 270)
-        _ = gap()
+        precondition(anchoredFrame().height > 26)
         hover(0)
-        precondition(gap() >= 6 && ui.preview.frame.height == 26)
+        let tip = anchoredFrame()
+        precondition(tip.height == 26)
+        ui.audioOnly = true
+        hover(200)
+        precondition(anchoredFrame() == tip)
+        ui.audioOnly = false
+        hover(0)
         cue(5, lines: 0)
-        precondition(gap() == 6)
-        player.toggleInfo()
+        precondition(anchoredFrame() == tip)
         hover(340)
-        precondition(gap() >= 6 && !ui.info.isHidden)
-        if ui.info.frame.intersects(ui.preview.frame) { precondition(ui.info.alphaValue == 0) }
+        let beforeHUD = anchoredFrame()
+        player.toggleInfo()
+        precondition(anchoredFrame() == beforeHUD && !ui.info.isHidden)
+        precondition(ui.info.frame.intersects(beforeHUD) && ui.info.alphaValue == 0)
+        ui.show("测试提示")
+        precondition(anchoredFrame() == beforeHUD && ui.toast.alphaValue == 0)
         ui.hover(nil, duration: player.duration)
         precondition(ui.preview.isHidden && ui.info.alphaValue == 1 && ui.toast.alphaValue == 1)
         player.toggleInfo()
 
-        // Two simultaneous ASS dialogue events, then a sign above one line
-        // of dialogue. Neither case should reserve a fixed two-line gap.
+        // Test simultaneous and split ASS dialogue, then a secondary track.
         let ass = srt.deletingPathExtension().appendingPathExtension("ass")
         try! """
         [Script Info]
@@ -114,13 +119,15 @@ extension DropIntegration {
         resize(1647, 926)
         cue(2, lines: 2)
         ui.hover(0.12, duration: player.duration, file: media, width: 200)
-        let dual = gap()
-        precondition((98...128).contains(dual))
+        let side = anchoredFrame()
+        precondition(side.size == plain.size && side.midX < plain.midX)
         hover(200)
+        precondition(anchoredFrame() == plain)
         cue(8, lines: 2)
-        precondition(gap() > 6 && gap() < dual)
+        hover(200)
+        precondition(anchoredFrame() == plain)
         cue(5, lines: 0)
-        precondition(gap() == 6)
+        precondition(anchoredFrame() == plain)
 
         // A visible secondary subtitle need not share the primary position.
         cue(2, lines: 2)
@@ -128,14 +135,14 @@ extension DropIntegration {
         precondition(engine.setString("sub-visibility", value: "no"))
         precondition(engine.setString("secondary-sub-pos", value: "0"))
         wait("Missing secondary cue") { engine.getString("secondary-sub-text") == "Single line" }
-        ui.refreshPreviewCaptions()
-        precondition(gap() == 6)
+        hover(200)
+        precondition(anchoredFrame() == plain)
         precondition(engine.setString("secondary-sub-pos", value: "85"))
-        ui.refreshPreviewCaptions()
-        precondition(gap() > 6)
+        hover(200)
+        precondition(anchoredFrame() == plain)
         precondition(engine.setString("secondary-sid", value: "no"))
         precondition(engine.setString("sub-visibility", value: "yes"))
         ui.hover(nil, duration: player.duration)
-        print("Preview layout passed: SRT and ASS cues, subtitle visibility, resize, time tip and HUD recovery")
+        print("Preview anchored above slider: SRT, ASS, secondary cues, visibility, resize, time tip and HUD recovery")
     }
 }

@@ -118,13 +118,18 @@ extension PlayerController: NSMenuDelegate {
             }
         }
         func playlist() {
-            command(.playlist, ui.sidebar.isHidden ? "显示播放列表" : "隐藏播放列表", icon: "list.bullet")
+            command(.playlist, ui.sidebar.isHidden || ui.playlist.showingMarkers ? "显示播放列表" : "隐藏播放列表", icon: "list.bullet")
+            command(.markers, ui.sidebar.isHidden || !ui.playlist.showingMarkers ? "显示标记" : "隐藏标记", icon: "bookmark")
         }
         func fullscreen() {
             command(.fullScreen, fullScreen ? "退出全屏" : "进入全屏", icon: "arrow.up.left.and.arrow.down.right")
         }
         func play() {
             command(.playPause, paused ? "播放" : "暂停", icon: paused ? "play.fill" : "pause.fill")
+        }
+        func feedback() {
+            command(.feedback, PlayerAction.feedback.title + "…", icon: "bubble.left.and.bubble.right")
+            result.items.last?.toolTip = AboutPanel.feedbackHint
         }
         func autoNextItem() {
             add("播完自动播放下一项", icon: "play.square.stack", check: autoNext) { $0.toggleAutoNext() }
@@ -177,6 +182,8 @@ extension PlayerController: NSMenuDelegate {
             fullscreen()
             command(.pin, "窗口置顶", icon: "pin", check: window.level == .floating)
             sub(.preferences, icon: "slider.horizontal.3")
+            divider()
+            feedback()
         case .playback:
             play()
             command(.stop, "停止", enabled: active != nil)
@@ -233,6 +240,10 @@ extension PlayerController: NSMenuDelegate {
             sub(.ratio, enabled: loaded)
             command(.rotate, "顺时针旋转 90°", enabled: loaded)
             divider()
+            add("启用片段标记", check: markingEnabled) { $0.setMarkingEnabled(!$0.markingEnabled) }
+            command(.markClip, markerStore.timeline.pending == nil ? "标记起点" : "标记结束", icon: "bookmark.fill",
+                    enabled: canMarkClip)
+            if markerStore.timeline.pending != nil { add("取消标记起点") { $0.cancelMarkerStart() } }
             command(.screenshot, "保存当前帧…", enabled: loaded && !ui.audioOnly)
             command(.copyFrame, "复制当前帧", enabled: canCapture)
             add(captureTimer == nil ? "连续截图…" : "停止连续截图", enabled: canCapture) { $0.toggleBurst() }
@@ -398,6 +409,8 @@ extension PlayerController: NSMenuDelegate {
             }
         case .help:
             add("鼠标与快捷键", "/", .command) { $0.help() }
+            divider()
+            feedback()
             add("联系作者…", icon: "envelope") { $0.aboutPanel.showWindow(nil) }
         }
     }
@@ -413,6 +426,7 @@ extension PlayerController: NSMenuDelegate {
         \(hint("后退", .backward))　\(hint("前进", .forward))　每次 \(seekStep) 秒
         \(hint("上一帧", .frameBack))　\(hint("下一帧", .frameNext))
         \(hint("播放列表", .playlist))　\(hint("撤销跳转", .undoSeek))
+        \(hint("标记起点和结束", .markClip))　\(hint("查看标记", .markers))
         \(hint("字幕", .subtitles))　\(hint("保存当前帧", .screenshot))
 
         默认双击画面播放或暂停，双击顶部切换全屏。
@@ -421,7 +435,8 @@ extension PlayerController: NSMenuDelegate {
         点击顶部「＋」复制当前视频，各标签独立记住进度，共用播放列表。
         \(hint("复制标签页", .duplicateTab))　\(hint("下一个标签页", .nextTab))　关闭标签页 ⌘W
 
-        指向主进度条或列表缩略图预览，按住 ⇧ 精细定位。
+        主进度条的预览始终贴在上方，优先显示在字幕前。按住 ⇧ 精细定位。
+        \(hint("在 GitHub 提交反馈", .feedback))　也可以在「联系作者」中通过邮件反馈。
         播放列表中单击选中，双击播放。单击缩略图底部进度条跳转，拖动只预览。
         拖入上半区直接播放，下半区仅添加。列表底部齿轮可打开进阶设置。
         按 ⌘, 查看或修改所有快捷键和鼠标操作。

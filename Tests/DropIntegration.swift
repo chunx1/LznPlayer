@@ -136,7 +136,30 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         for title in ["关于 LznPlayer", "隐藏 LznPlayer", "退出 LznPlayer"] {
             precondition(appMenu.item(withTitle: title) != nil)
         }
-        // Inspect the two links without opening a browser or the mail client.
+        // Inspect routing without opening a browser, filing a report or sending mail.
+        let feedback = AboutPanel.feedbackURL
+        let parts = URLComponents(url: feedback, resolvingAgainstBaseURL: false)!
+        precondition(parts.scheme == "https" && parts.host == "github.com")
+        precondition(parts.path == "/chunx1/LznPlayer/issues/new")
+        precondition(parts.queryItems?.map(\.name) == ["body"])
+        let draft = parts.queryItems!.first!.value!
+        precondition(draft.contains("问题或建议") && draft.contains("LznPlayer") &&
+                     !draft.contains(NSHomeDirectory()) && !draft.contains("file://"))
+        var opened: [URL] = []
+        player.openFeedbackPage = { opened.append($0); return true }
+        for kind in [MenuKind.help, .context] {
+            let menu = player.menu(kind)
+            let issue = menu.item(withTitle: "在 GitHub 提交反馈…")!
+            precondition(issue.isEnabled && issue.action != nil && issue.keyEquivalent == "i")
+            precondition(issue.keyEquivalentModifierMask == [.command, .option])
+            precondition(issue.toolTip == AboutPanel.feedbackHint)
+            menu.performActionForItem(at: menu.index(of: issue))
+        }
+        let shortcut = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .option],
+                                        timestamp: 0, windowNumber: 0, context: nil, characters: "i",
+                                        charactersIgnoringModifiers: "i", isARepeat: false, keyCode: 34)!
+        precondition(player.handleKey(shortcut))
+        precondition(opened == [feedback, feedback, feedback])
         precondition(player.menu(.help).item(withTitle: "联系作者…") != nil)
         let about = player.aboutPanel.window!.contentView!
         let fields = about.subviews.compactMap { $0 as? NSTextField }
@@ -145,7 +168,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             return field.attributedStringValue.attribute(.link, at: 0, effectiveRange: nil) as? URL
         }
         precondition(links.map(\.absoluteString).sorted() == [
-            "https://github.com/chunx1", "mailto:lznsupport@comprehensiveworld.store"
+            "https://github.com/chunx1", feedback.absoluteString, "mailto:lznsupport@comprehensiveworld.store"
         ])
         precondition(fields.contains { $0.stringValue == AboutPanel.support && $0.isSelectable })
         player.setRepresentedFile()
@@ -367,6 +390,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         checkPlaybackIndicator(player, primary)
         checkPlaylistClicks(player, primary, side)
         checkPlaybackOrder(player, primary, side)
+        checkClipMarkers(player, primary, side)
         precondition(!window.isVisible && !app.isActive)
     }
 }

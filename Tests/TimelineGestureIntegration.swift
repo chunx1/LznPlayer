@@ -39,6 +39,8 @@ extension DropIntegration {
         slider.modifiersChanged(.shift)
         slider.mouseMoved(with: mouse(.mouseMoved, 0.75, shift: true))
         precondition(displays(preview, "02:30") && !slider.dragging && player.time == 42)
+        let anchor = slider.convert(NSPoint(x: 5 + 0.75 * (slider.bounds.width - 10), y: 0), to: player.ui)
+        precondition(abs(preview.frame.midX - anchor.x) < 0.01 && preview.frame.minY == player.bar.frame.maxY + 6)
         slider.modifiersChanged([])
         precondition(displays(preview, "03:00") && player.time == 42)
 

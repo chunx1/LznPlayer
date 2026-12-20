@@ -3,6 +3,7 @@ import AppKit
 extension PlayerController {
     func connectUI() {
         connectTabs()
+        connectMarkers()
         ui.welcome.onOpen = { [weak self] in self?.choose() }
         ui.welcome.recent.run = { [weak self] button in self?.popup(.recent, from: button) }
         ui.onButton = { [weak self] input, event in
@@ -29,7 +30,7 @@ extension PlayerController {
         updatePlaybackOrder()
         bar.play.run = { [weak self] _ in self?.togglePlay() }
         bar.fullscreen.run = { [weak self] _ in self?.toggleFullScreen() }
-        bar.list.run = { [weak self] _ in self?.togglePlaylist() }
+        bar.list.run = { [weak self] _ in self?.toggleSidebarTab(markers: false) }
         bar.captions.run = { [weak self] in self?.popup(.tracks, from: $0) }
         bar.speed.run = { [weak self] in self?.popup(.speed, from: $0) }
         bar.speaker.run = { [weak self] _ in self?.toggleMute() }
@@ -261,7 +262,6 @@ extension PlayerController {
         let visible = engine.getString("sub-visibility") == "yes"
         engine.setString("sub-visibility", value: visible ? "no" : "yes")
         engine.setString("secondary-sub-visibility", value: visible ? "no" : "yes")
-        ui.refreshPreviewCaptions()
         ui.show(visible ? "隐藏字幕" : "显示字幕")
     }
     func toggleInfo() {

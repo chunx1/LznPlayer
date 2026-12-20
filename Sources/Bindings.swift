@@ -8,9 +8,9 @@ enum PlayerAction: String, CaseIterable {
     case volumeUp, volumeDown, mute, subtitles, subtitleEarlier, subtitleLater, subtitleReset
     case subtitleLarger, subtitleSmaller, subtitleUp, subtitleDown, subtitleNext, audioNext
     case loopA, loopB, loopClear, zoomIn, zoomOut, zoomReset, rotate, screenshot
-    case hidePlayer, copyFrame, miniPlayer
+    case hidePlayer, copyFrame, miniPlayer, markClip, markers
     case duplicateTab, previousTab, nextTab
-    case fullScreen, playlist, info, pin, open, append, openSubtitle, revealFile, menu, preferences
+    case fullScreen, playlist, info, pin, open, append, openSubtitle, revealFile, menu, preferences, feedback
 
     static let groups: [(String, [PlayerAction])] = [
         ("播放", [.playPause, .stop, .previous, .next, .fullScreen, .playlist, .info]),
@@ -20,9 +20,9 @@ enum PlayerAction: String, CaseIterable {
         ("声音", [.volumeUp, .volumeDown, .mute, .audioNext]),
         ("字幕", [.subtitles, .openSubtitle, .subtitleNext, .subtitleEarlier, .subtitleLater,
                 .subtitleReset, .subtitleLarger, .subtitleSmaller, .subtitleUp, .subtitleDown]),
-        ("画面与片段", [.zoomIn, .zoomOut, .zoomReset, .rotate, .screenshot, .copyFrame]),
+        ("画面与片段", [.zoomIn, .zoomOut, .zoomReset, .rotate, .screenshot, .copyFrame, .markClip, .markers]),
         ("标签页", [.duplicateTab, .previousTab, .nextTab]),
-        ("文件与窗口", [.open, .append, .revealFile, .pin, .miniPlayer, .hidePlayer, .menu, .preferences])
+        ("文件与窗口", [.open, .append, .revealFile, .pin, .miniPlayer, .hidePlayer, .menu, .preferences, .feedback])
     ]
 
     var title: String {
@@ -70,6 +70,8 @@ enum PlayerAction: String, CaseIterable {
         case .rotate: return "顺时针旋转"
         case .screenshot: return "保存当前帧"
         case .hidePlayer: return "暂停并隐藏播放器"
+        case .markClip: return "标记片段起点或终点"
+        case .markers: return "显示或隐藏标记"
         case .copyFrame: return "复制当前帧"
         case .miniPlayer: return "切换画中画"
         case .duplicateTab: return "复制当前标签页"
@@ -85,6 +87,7 @@ enum PlayerAction: String, CaseIterable {
         case .revealFile: return "在访达中显示"
         case .menu: return "打开功能菜单"
         case .preferences: return "快捷键与鼠标"
+        case .feedback: return "在 GitHub 提交反馈"
         }
     }
 
@@ -226,6 +229,8 @@ final class InputBindings {
     private static let initial: [PlayerAction: [KeyChord]] = [
         .hidePlayer: [.init("\u{F70B}")], .copyFrame: [.init("c", [.command, .shift])],
         .miniPlayer: [.init("p", [.option, .command])],
+        .markClip: [.init("b")], .markers: [.init("b", .shift)],
+        .feedback: [.init("i", [.option, .command])],
         .playPause: [.init(" ")], .stop: [.init("s", .command)],
         .previous: [.init("\u{F72C}")], .next: [.init("\u{F72D}")],
         .backward: [.init("\u{F702}")], .forward: [.init("\u{F703}")],

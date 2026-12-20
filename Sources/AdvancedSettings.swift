@@ -144,7 +144,7 @@ extension PlayerController {
             advanced?.close()
             if miniState != nil { toggleMiniPlayer() }
             window.makeKeyAndOrderFront(nil)
-            if list && ui.sidebar.isHidden { togglePlaylist() }
+            if list { showSidebar(markers: false) }
         }
         switch key {
         case "playback.timer": toggleStopTimer()

@@ -29,7 +29,7 @@ swiftc -module-name DropIntegration -whole-module-optimization -swift-version 5 
     -import-objc-header Engine/BridgingHeader.h "${sources[@]}" Tests/DropIntegration.swift Tests/PlaybackRegression.swift \
     Tests/VideoTabIntegration.swift Tests/TimelineGestureIntegration.swift Tests/PreviewIntegration.swift \
     Tests/ControlBarIntegration.swift Tests/PlaybackIndicatorIntegration.swift \
-    Tests/PlaylistClickIntegration.swift Tests/PlaybackOrderIntegration.swift \
+    Tests/PlaylistClickIntegration.swift Tests/PlaybackOrderIntegration.swift Tests/MarkerIntegration.swift \
     "$tmp/View.o" "$tmp/Thumbnail.o" -framework AppKit -framework QuartzCore -framework OpenGL \
     "$frameworks/libmpv.2.dylib" -Xlinker -rpath -Xlinker "$frameworks" -o "$testbin"
 HOME="$tmp/home" CFFIXED_USER_HOME="$tmp/home" "$testbin" "$tmp/files" --start-paused

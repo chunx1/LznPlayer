@@ -38,8 +38,11 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
     private var currentIndex: Int?
     private var selectedFile: URL?
     private var revealCurrent = false
-    private let heading = NSTextField(labelWithString: "播放列表")
-    private let count = NSTextField(labelWithString: "0")
+    let listTab = NSButton(title: "播放列表", target: nil, action: nil)
+    let markerTab = NSButton(title: "标记", target: nil, action: nil)
+    private let indicator = NSBox()
+    let markers = MarkerPanel(frame: .zero)
+    private(set) var showingMarkers = false
     private let addButton = NSButton()
     private let closeButton = NSButton()
     private let divider = NSBox()
@@ -52,10 +55,19 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        heading.font = .systemFont(ofSize: 14, weight: .semibold)
-        heading.sizeToFit()
-        count.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-        count.textColor = .secondaryLabelColor
+        for tab in [listTab, markerTab] {
+            tab.isBordered = false
+            tab.bezelStyle = .accessoryBar
+            tab.setButtonType(.momentaryChange)
+            tab.target = self
+            tab.action = #selector(switchTab(_:))
+            tab.setAccessibilityLabel(tab.title)
+        }
+        indicator.boxType = .custom
+        indicator.borderWidth = 0
+        indicator.cornerRadius = 1
+        indicator.fillColor = .controlAccentColor
+        markers.isHidden = true
         configure(searchButton, symbol: "magnifyingglass", title: "搜索播放列表", action: #selector(toggleSearch))
         searchButton.isHidden = true
         search.placeholderString = "搜索文件名"
@@ -118,8 +130,9 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         emptyButton.action = #selector(emptyAction)
         emptyButton.isBordered = false
         emptyButton.contentTintColor = .systemBlue
-        [heading, count, search, searchButton, addButton, closeButton, divider, scroll, emptyLabel, emptyButton,
-         sizeDivider, settingsButton, smaller, sizeSlider, larger].forEach(addSubview)
+        [listTab, markerTab, search, searchButton, addButton, closeButton, divider, scroll, emptyLabel, emptyButton,
+         sizeDivider, settingsButton, smaller, sizeSlider, larger, indicator, markers].forEach(addSubview)
+        updateTabStyle()
         NotificationCenter.default.addObserver(self, selector: #selector(scrolled),
             name: NSScrollView.willStartLiveScrollNotification, object: scroll)
     }
@@ -142,13 +155,34 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
     override func layout() {
         super.layout()
         let width = bounds.width
-        heading.setFrameOrigin(NSPoint(x: 17, y: (35 - heading.frame.height / 2).rounded()))
-        let countX = heading.frame.maxX + 8
-        count.frame = NSRect(x: countX, y: 27, width: max(0, width - countX - 114), height: 17)
-        search.frame = NSRect(x: 13, y: 22, width: max(0, width - 129), height: 26)
-        searchButton.frame = NSRect(x: width - 111, y: 21, width: 28, height: 28)
-        addButton.frame = NSRect(x: width - 77, y: 21, width: 28, height: 28)
-        closeButton.frame = NSRect(x: width - 42, y: 21, width: 28, height: 28)
+        let compact = width < 282
+        let left: CGFloat = compact ? 9 : 14
+        let slot: CGFloat = compact ? 27 : 34
+        let closeX = width - (compact ? 34 : 42)
+        let start = closeX - 2 * slot
+        let area = max(0, start - left - 2)
+        let listWidth = min(area, compact ? 81 : 96)
+        let markWidth = min(76, max(0, area - listWidth))
+        let fontSize: CGFloat = compact ? 12 : 13.5
+        for (button, label, n, x, w) in [(listTab,"播放列表",items.count,left,listWidth),
+                                           (markerTab,"标记",markers.count,left+listWidth,markWidth)] {
+            let selected = (button === markerTab) == showingMarkers
+            let font = NSFont.systemFont(ofSize: fontSize, weight: selected ? .semibold : .medium)
+            let title = NSMutableAttributedString(string: label, attributes: [.font: font,
+                .foregroundColor: selected ? NSColor.labelColor : NSColor.secondaryLabelColor])
+            let count = NSAttributedString(string: "  \(n)", attributes: [.font: NSFont.monospacedDigitSystemFont(
+                ofSize: fontSize-2, weight: .medium), .foregroundColor: NSColor.secondaryLabelColor])
+            if title.size().width + count.size().width < w - 5 { title.append(count) }
+            if !button.attributedTitle.isEqual(to: title) { button.attributedTitle = title }
+            button.frame = NSRect(x: x, y: 19, width: w, height: 32)
+        }
+        let tab = showingMarkers ? markerTab : listTab
+        indicator.frame = NSRect(x: tab.frame.minX + 6, y: 58, width: max(0, tab.frame.width - 12), height: 2)
+        search.frame = NSRect(x: 13, y: 66, width: max(0, width - 26), height: 26)
+        searchButton.frame = NSRect(x: start, y: 21, width: 27, height: 28)
+        addButton.frame = NSRect(x: closeX - slot, y: 21, width: 27, height: 28)
+        closeButton.frame = NSRect(x: closeX, y: 21, width: 27, height: 28)
+        markers.frame = NSRect(x: 0, y: 61, width: width, height: max(0, bounds.height-61))
         divider.frame = NSRect(x: 16, y: 60, width: max(0, width - 32), height: 1)
         let footer = bounds.height - 50
         sizeDivider.frame = NSRect(x: 16, y: footer, width: max(0, width - 32), height: 1)
@@ -156,14 +190,72 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         smaller.frame = NSRect(x: 53, y: footer + 10, width: 28, height: 28)
         larger.frame = NSRect(x: width - 41, y: footer + 10, width: 28, height: 28)
         sizeSlider.frame = NSRect(x: 84, y: footer + 13, width: max(0, width - 129), height: 22)
-        scroll.frame = NSRect(x: 8, y: 67, width: max(0, width - 16), height: max(0, footer - 73))
+        let top: CGFloat = search.isHidden ? 67 : 98
+        scroll.frame = NSRect(x: 8, y: top, width: max(0, width - 16), height: max(0, footer - top - 6))
         updateRowLayout()
         emptyLabel.frame = NSRect(x: 0, y: scroll.frame.midY - 19, width: width, height: 19)
         emptyButton.frame = NSRect(x: bounds.midX - 50, y: scroll.frame.midY + 2, width: 100, height: 24)
-        if revealCurrent, let currentIndex, scroll.contentSize.height > 0 {
+        if !showingMarkers, revealCurrent, let currentIndex, scroll.contentSize.height > 0 {
             revealCurrent = false
             table.scrollRowToVisible(currentIndex)
         }
+    }
+
+    @objc private func switchTab(_ sender: NSButton) { showMarkers(sender === markerTab) }
+
+    func showMarkers(_ show: Bool) {
+        guard show != showingMarkers else { return }
+        if show {
+            endSearch()
+            scrubber.end(immediate: true)
+            posters.cancelRequests()
+        }
+        showingMarkers = show
+        updateTabStyle()
+        if isOpen && !show { reloadRows() }
+        markers.setVisible(show && isOpen)
+        window?.makeFirstResponder(window?.contentView)
+    }
+
+    private func updateTabStyle() {
+        markers.isHidden = !showingMarkers
+        listTab.setAccessibilitySelected(!showingMarkers)
+        markerTab.setAccessibilitySelected(showingMarkers)
+        for control in [settingsButton, sizeDivider] { control.isHidden = showingMarkers }
+        updateSizeControls(restoreFocus: false)
+        if showingMarkers {
+            configure(searchButton, symbol: "line.3.horizontal.decrease.circle", title: "按颜色筛选标记", action: #selector(filterMarkers))
+        } else if search.isHidden {
+            configure(searchButton, symbol: "magnifyingglass", title: "搜索播放列表", action: #selector(toggleSearch))
+        }
+        updateAddButton()
+        let close = showingMarkers ? "关闭标记" : "关闭播放列表"
+        closeButton.toolTip = close
+        closeButton.setAccessibilityLabel(close)
+        updateListVisibility()
+        needsLayout = true
+    }
+
+    func setMarkingEnabled(_ enabled: Bool) {
+        guard markers.markingEnabled != enabled else { return }
+        markers.markingEnabled = enabled
+        updateAddButton()
+    }
+
+    private func updateAddButton() {
+        let add = showingMarkers ? "添加标记" : "添加文件"
+        addButton.isEnabled = !showingMarkers || markers.markingEnabled
+        addButton.toolTip = addButton.isEnabled ? add : "标记已关闭，悬停书签可开启"
+        addButton.setAccessibilityLabel(add)
+    }
+
+    @objc private func filterMarkers() { markers.showFilter(from: searchButton) }
+
+    private func updateListVisibility() {
+        searchButton.isHidden = !showingMarkers && search.isHidden && (library?.items.isEmpty ?? true)
+        scroll.isHidden = showingMarkers || items.isEmpty
+        emptyLabel.isHidden = showingMarkers || !items.isEmpty
+        emptyButton.isHidden = emptyLabel.isHidden
     }
 
     func toggleSizeControls() {
@@ -172,10 +264,10 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         updateSizeControls()
     }
 
-    private func updateSizeControls() {
+    private func updateSizeControls(restoreFocus: Bool = true) {
         settingsButton.highlightedAction = showsSizeControls
-        for control in [smaller, sizeSlider, larger] { control.isHidden = !showsSizeControls }
-        if !showsSizeControls { window?.makeFirstResponder(window?.contentView) }
+        for control in [smaller, sizeSlider, larger] { control.isHidden = showingMarkers || !showsSizeControls }
+        if restoreFocus && !showsSizeControls { window?.makeFirstResponder(window?.contentView) }
     }
 
     private func updateSizeButtons() {
@@ -224,9 +316,9 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
     }
 
     func focusSearch() {
+        showMarkers(false)
         search.isHidden = false
-        heading.isHidden = true
-        count.isHidden = true
+        needsLayout = true
         searchButton.isHidden = false
         configure(searchButton, symbol: "xmark.circle", title: "结束搜索", action: #selector(toggleSearch))
         window?.makeFirstResponder(search)
@@ -242,8 +334,7 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         if search.currentEditor() != nil { window?.makeFirstResponder(window?.contentView) }
         search.stringValue = ""
         search.isHidden = true
-        heading.isHidden = false
-        count.isHidden = false
+        needsLayout = true
         configure(searchButton, symbol: "magnifyingglass", title: "搜索播放列表", action: #selector(toggleSearch))
         if let library { refresh(library) }
     }
@@ -273,7 +364,7 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         let playingRow = library.currentIndex.flatMap { indices.firstIndex(of: $0) }
         let played = library.playedPaths
         let noMatch = !search.isHidden && !search.stringValue.isEmpty
-        searchButton.isHidden = search.isHidden && library.items.isEmpty
+        searchButton.isHidden = !showingMarkers && search.isHidden && library.items.isEmpty
         emptyLabel.stringValue = noMatch ? "没有匹配的文件" : "播放列表为空"
         emptyButton.title = noMatch ? "结束搜索" : "添加文件…"
         guard files != items || visibleIndices != indices || currentIndex != playingRow || played != playedPaths else { return }
@@ -283,19 +374,17 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         items = files
         currentIndex = playingRow
         playedPaths = played
-        count.stringValue = String(items.count)
-        scroll.isHidden = items.isEmpty
-        emptyLabel.isHidden = !items.isEmpty
-        emptyButton.isHidden = !items.isEmpty
+        updateListVisibility()
         if let selectedFile, !library.items.contains(selectedFile) { self.selectedFile = nil }
-        if isOpen { reloadRows() }
+        if isOpen && !showingMarkers { reloadRows() }
         if oldURL != library.current { revealCurrent = currentIndex != nil }
         needsLayout = true
     }
 
     func setOpen(_ value: Bool) {
         isOpen = value
-        if value {
+        markers.setVisible(showingMarkers && value)
+        if value && !showingMarkers {
             revealCurrent = true
             reloadRows()
             needsLayout = true
@@ -403,7 +492,9 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         if !search.isHidden && !search.stringValue.isEmpty { endSearch() } else { addFiles() }
     }
 
-    @objc private func addFiles() { onAdd?() }
+    @objc private func addFiles() {
+        if showingMarkers { markers.onAdd?() } else { onAdd?() }
+    }
     @objc private func closeList() { onClose?() }
 
     @objc private func playClicked() { playRow(table.clickedRow) }
@@ -415,7 +506,7 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        makeMenu(for: -1)
+        showingMarkers ? nil : makeMenu(for: -1)
     }
 
     private func makeMenu(for row: Int) -> NSMenu {

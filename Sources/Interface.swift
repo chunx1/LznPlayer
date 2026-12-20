@@ -68,6 +68,7 @@ final class ActionButton: NSButton {
     private var previousIcon = ""
     private var hovered = false
     var highlightedAction = false { didSet { updateHighlight() } }
+    var iconTint: NSColor = .labelColor { didSet { updateHighlight() } }
 
     init(_ icon: String, _ help: String, size: CGFloat = 15) {
         super.init(frame: .zero)
@@ -108,7 +109,7 @@ final class ActionButton: NSButton {
     override func mouseExited(with event: NSEvent) { hovered = false; updateHighlight() }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); updateHighlight() }
     private func updateHighlight() {
-        contentTintColor = highlightedAction ? .systemBlue : .labelColor
+        contentTintColor = highlightedAction ? .systemBlue : iconTint
         layer?.cornerRadius = min(16, bounds.height/2)
         layer?.backgroundColor = hovered && isEnabled ? NSColor.labelColor.withAlphaComponent(0.1).cgColor : nil
     }
@@ -130,9 +131,12 @@ final class TransportSlider: NSView {
 
     var fraction: Double = 0 { didSet { if oldValue != fraction { needsDisplay = true } } }
     var range: (Double?, Double?) = (nil,nil) { didSet { needsDisplay = true } }
+    var markers: [(fraction: Double, color: MarkerColor)] = [] { didSet { needsDisplay = true } }
+    var markedRanges: [(start: Double, end: Double, color: MarkerColor)] = [] { didSet { needsDisplay = true } }
     var active = true { didSet { if active != oldValue { needsDisplay = true } } }
     var onChange: ((Double, Bool) -> Void)?
     var onHover: ((Double?) -> Void)?
+    var suppressesHover: ((NSPoint) -> Bool)?
     var isVolume = false
     var mediaDuration: Double = 0
     var mediaFPS: Double = 0
@@ -157,6 +161,26 @@ final class TransportSlider: NSView {
             NSColor.systemOrange.setFill()
             NSBezierPath(roundedRect: NSRect(x: rect.minX + marker * rect.width - 1.5, y: rect.midY-7,
                                               width: 3, height: 14), xRadius: 1.5, yRadius: 1.5).fill()
+        }
+        // Draw behind the dots, above the rail, so overlapping clips keep
+        // their endpoints visible and drags anywhere still scrub the video.
+        let markerY = rect.midY + 8
+        func markerX(_ position: Double) -> CGFloat {
+            rect.minX + min(1, max(0, position)) * rect.width
+        }
+        for (start, end, tag) in markedRanges where start.isFinite && end.isFinite {
+            let x = markerX(start), width = markerX(end) - x
+            guard width > 0 else { continue }
+            tag.color.setFill()
+            NSRect(x: x, y: markerY - 1, width: width, height: 2).fill()
+        }
+        for (position, tag) in markers where position.isFinite {
+            let dot = NSBezierPath(ovalIn: NSRect(x: markerX(position) - 3, y: markerY - 3, width: 6, height: 6))
+            tag.color.setFill()
+            dot.fill()
+            NSColor.black.withAlphaComponent(0.35).setStroke()
+            dot.lineWidth = 0.75
+            dot.stroke()
         }
         if hovered || dragging || isVolume {
             NSColor.white.setFill()
@@ -202,12 +226,16 @@ final class TransportSlider: NSView {
         if dragging { updateDrag(target) }
         else { onHover?(target) }
     }
-    override func mouseEntered(with event: NSEvent) {
-        hovered = true
-        needsDisplay = true
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseMoved(with event: NSEvent) {
+        // AppKit can send tracking events to the rail underneath the switch.
+        if suppressesHover?(event.locationInWindow) == true {
+            if hovered { mouseExited(with: event) }
+            return
+        }
+        if !hovered { hovered = true; needsDisplay = true }
         if active { onHover?(value(event)) }
     }
-    override func mouseMoved(with event: NSEvent) { if active { onHover?(value(event)) } }
     override func mouseExited(with event: NSEvent) {
         hovered = false
         if !dragging { resetHover() }
@@ -250,6 +278,12 @@ final class Controls: NSView {
     let play = ActionButton("play.fill", "播放  空格", size: 23)
     let next = ActionButton("forward.end.fill", "下一个  Page Down", size: 16)
     let repeatButton = ActionButton("repeat", "循环播放", size: 16)
+    let marker = ActionButton("bookmark.fill", "添加标记  B，右键选择颜色", size: 16)
+    let markerPopup: MarkerSwitchPopup
+    var markerSwitch: NSSwitch { markerPopup.toggle }
+    var markerColor: MarkerColor = .red {
+        didSet { updateMarkerColor() }
+    }
     let speed = ActionButton("", "播放速度  X / Z / C", size: 13)
     let captions = ActionButton("captions.bubble", "字幕与音轨", size: 17)
     let list = ActionButton("list.bullet", "播放列表  F6", size: 16)
@@ -259,10 +293,12 @@ final class Controls: NSView {
     private let grip = NSBox()
     private var grab: (start: NSPoint, origin: NSPoint)?
     private var moving = false
-    var isRepositioning: Bool { grab != nil }
+    var returnProgress: CGFloat?
+    var isRepositioning: Bool { grab != nil || returnProgress != nil }
     var onReposition: ((NSPoint?) -> Void)?
 
     override init(frame: NSRect) {
+        markerPopup = MarkerSwitchPopup(anchor: marker)
         super.init(frame: frame)
         addSubview(pane)
         elapsed.lineBreakMode = .byClipping
@@ -274,6 +310,12 @@ final class Controls: NSView {
         volume.isVolume = true
         volume.fraction = 0.8
         seek.active = false
+        updateMarkerColor()
+        markerPopup.canPresent = { [weak self] in
+            guard let self else { return false }
+            return !self.isRepositioning && !self.seek.dragging && !self.volume.dragging
+        }
+        seek.suppressesHover = { [weak markerPopup] point in markerPopup?.containsPointer(point) == true }
         speed.title = "1.0×"
         grip.boxType = .custom
         grip.borderWidth = 0
@@ -283,10 +325,15 @@ final class Controls: NSView {
         pane.body.addSubview(grip)
         setAccessibilityHelp("拖动空白处或时间移动控制栏，双击恢复底部居中")
         [elapsed, total, seek, volume, speaker, autoNext, previous, play, next, repeatButton,
-         speed, captions, list, fullscreen, open]
+         marker, speed, captions, list, fullscreen, open]
             .forEach { pane.body.addSubview($0) }
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    private func updateMarkerColor() {
+        marker.iconTint = markerColor.color
+        marker.setAccessibilityLabel("添加\(markerColor.title)标记")
+    }
 
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -325,8 +372,10 @@ final class Controls: NSView {
 
     override func mouseDown(with event: NSEvent) {
         endRepositioning()
+        markerPopup.dismiss()
         seek.resetHover()
         if event.clickCount == 2 { onReposition?(nil); return }
+        if returnProgress != nil { onReposition?(frame.origin) }
         grab = (event.locationInWindow, frame.origin)
     }
 
@@ -362,35 +411,49 @@ final class Controls: NSView {
         let ticks: CGFloat = digits <= 5 ? 50 : (digits <= 8 ? 72 : 88)
         elapsed.frame = NSRect(x: 22, y: 47, width: ticks, height: 21)
         total.frame = NSRect(x: w - ticks - 22, y: 47, width: ticks, height: 21)
-        seek.frame = NSRect(x: 21 + ticks, y: 48, width: w - 42 - ticks * 2, height: 24)
-        let compact = w < 490
-        let mini = w < 390
-        let narrow = w < 324
-        let delta: CGFloat = narrow ? 32 : (w < 560 ? 36 : 44)
-        // Keep the entire transport group visible even for portrait videos.
-        let mid = compact ? round(w/2) - (narrow ? 16 : 14) : min(round(w/2), w - 190 - 2 * delta)
+        seek.frame = NSRect(x: 21 + ticks, y: 48, width: max(0, w - 42 - ticks * 2), height: 24)
+        let narrow = w < 424
         func place(_ button: NSView, _ center: CGFloat, _ width: CGFloat? = nil) {
             let width = width ?? (narrow ? 30 : 34)
             button.frame = NSRect(x: center - width/2, y: 10, width: width, height: 34)
         }
-        place(open, 32)
+        defer {
+            if !markerPopup.isHidden { markerPopup.place() }
+            window?.invalidateCursorRects(for: self)
+        }
         open.isHidden = w < 530
+        speed.isHidden = w < 490
+        volume.isHidden = w < 390
+        captions.isHidden = w < 390
+        if w < 390 {
+            // Keep the marker beside the repeat button even on portrait videos.
+            let buttons = [speaker, autoNext, previous, play, next, repeatButton, marker, list, fullscreen]
+            let inset = min(26, w * 0.09)
+            let step = (w - 2 * inset) / CGFloat(buttons.count - 1)
+            for (index, button) in buttons.enumerated() {
+                place(button, round(inset + CGFloat(index) * step), min(34, floor(step)))
+            }
+            return
+        }
+        let trailing = w - (narrow ? 29 : 31)
+        let spacing: CGFloat = narrow ? 32 : 35
+        let markerX = speed.isHidden ? trailing - 3 * spacing : w - 190
+        let delta: CGFloat = narrow ? 32 : (w < 560 ? 36 : 44)
+        let mid = min(round(w/2), markerX - min(delta, 36) - 2 * delta)
+        place(open, 32)
         let audioX: CGFloat = open.isHidden ? 30 : 72
         place(speaker, audioX)
-        volume.isHidden = mini
         volume.frame = NSRect(x: audioX + 17, y: 14, width: max(32, min(92, mid - 2 * delta - audioX - 39)), height: 26)
         place(autoNext, mid - delta * 2)
         place(previous, mid - delta)
         place(play, mid, narrow ? 34 : 38)
         place(next, mid + delta)
         place(repeatButton, mid + delta * 2)
-        place(fullscreen, w - (narrow ? 29 : 31))
-        place(list, w - (narrow ? 61 : 66))
-        place(captions, w - 101)
-        captions.isHidden = mini
+        place(marker, markerX)
         place(speed, w - 145, 48)
-        speed.isHidden = compact
-        window?.invalidateCursorRects(for: self)
+        place(captions, trailing - 2 * spacing)
+        place(list, trailing - spacing)
+        place(fullscreen, trailing)
     }
 }
 

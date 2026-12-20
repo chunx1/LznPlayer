@@ -8,9 +8,25 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
     var window: PlayerWindow!
     let defaults = UserDefaults.standard
     let library = MediaLibrary()
+    let markerStore = MarkerStore()
+    var markerExport: Task<Void, Never>?
+    var markerTerminationPending = false
+    var chooseMarkerFolder: (URL, String, NSWindow, @escaping (URL?) -> Void) -> Void = { directory, message, window, reply in
+        let panel = NSOpenPanel()
+        panel.title = "导出标记片段"
+        panel.prompt = "导出"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = directory
+        panel.message = message
+        panel.beginSheetModal(for: window) { reply($0 == .OK ? panel.url : nil) }
+    }
     var jumps = SeekHistory()
     let bindings = InputBindings(defaults: .standard)
     lazy var aboutPanel = AboutPanel()
+    var openFeedbackPage: (URL) -> Bool = { NSWorkspace.shared.open($0) }
     lazy var preferences = PreferencesController(defaults: defaults, bindings: bindings) { [weak self] _ in
         self?.refreshShortcuts()
         self?.refreshMenuBindings()
@@ -170,6 +186,13 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         } else { queuedFiles += urls }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let markerExport else { return .terminateNow }
+        markerTerminationPending = true
+        markerExport.cancel()
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         isQuitting = true
         savePosition()
@@ -222,6 +245,7 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
     func windowDidBecomeKey(_ notification: Notification) { reveal() }
     func windowDidResignKey(_ notification: Notification) {
         ui.playlist.endPreview()
+        bar.markerPopup.dismiss()
         bar.endRepositioning()
         bar.seek.resetHover()
     }
@@ -323,7 +347,8 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
             && !bar.seek.dragging && !bar.volume.dragging && !bar.isRepositioning && window.attachedSheet == nil {
             let mouse = ui.convert(window.mouseLocationOutsideOfEventStream, from: nil)
             let overControls = (miniState == nil ? bar.frame : ui.mini.frame).insetBy(dx: -6, dy: -6).contains(mouse)
-            if (!overControls && mouse.y < ui.bounds.height - 40) || !ui.bounds.contains(mouse) {
+            let overMarker = !bar.markerPopup.isHidden && bar.markerPopup.frame.contains(mouse)
+            if (!overControls && !overMarker && mouse.y < ui.bounds.height - 40) || !ui.bounds.contains(mouse) {
                 ui.displayControls(false)
                 setTrafficLights(hidden: true)
                 ui.hover(nil, duration: duration)
@@ -331,8 +356,10 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
             }
         }
         placeSubtitles()
-        ui.refreshPreviewCaptions()
-        if duration <= 0 { duration = number("duration") }
+        if duration <= 0 {
+            duration = number("duration")
+            if duration > 0 { loadMarkers() }
+        }
         if !bar.seek.dragging && settleTimer == nil {
             time = number("time-pos", fallback: time)
             if !bar.isHidden { updateTime() }
@@ -412,7 +439,7 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
                 if adding {
                     let before = self.library.items.count
                     self.library.append(chosen, selectFirst: false)
-                    if self.ui.sidebar.isHidden { self.togglePlaylist() }
+                    self.showSidebar(markers: false)
                     let count = self.library.items.count - before
                     self.ui.show(count == 0 ? "文件已在播放列表中" : "已添加 \(count) 个文件")
                     self.ui.playlist.refresh(self.library)
@@ -476,6 +503,7 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         restoringTab = restore
         if !restore { setTabFile(url, subtitles: subtitles) }
         active = url
+        loadMarkers()
         ended = false
         time = 0
         duration = 0
@@ -544,6 +572,7 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         performanceMonitor.reset()
         ended = false
         active = nil
+        loadMarkers()
         paused = true
         engine.command(["stop"])
         window.title = playerName
@@ -576,6 +605,7 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
             duration = number("duration")
             ended = false
             ui.audioOnly = number("vid") <= 0
+            loadMarkers()
             if ui.audioOnly && miniState != nil { toggleMiniPlayer() }
             let remember = defaults.bool(forKey: "remember")
             if remember { library.remember(active) }

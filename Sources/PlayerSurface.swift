@@ -98,7 +98,7 @@ final class PlayerSurface: NSView {
     private var incoming: [URL] = []
     private var previewFraction: Double?
     private(set) var controlPosition: CGPoint?
-    private var previewCaptions = PreviewCaptions()
+    private var controlReturn: (link: CADisplayLink, start: CFTimeInterval, duration: CFTimeInterval)?
     private var toastWork: DispatchWorkItem?
     private var down: NSPoint?
     private var click: DispatchWorkItem?
@@ -128,12 +128,16 @@ final class PlayerSurface: NSView {
         toast.body.addSubview(toastText)
         info.body.addSubview(details)
         controls.onReposition = { [weak self] origin in self?.moveControls(to: origin) }
+        controls.markerPopup.willPresent = { [weak self] in
+            self?.controls.seek.resetHover()
+            self?.hidePreview()
+        }
         details.rowCountChanged = { [weak self] in self?.needsLayout = true }
         music.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: nil)
         music.contentTintColor = .systemBlue
         music.imageScaling = .scaleProportionallyUpOrDown
         [engine, backdrop, welcome, music, song, filename, info, controls, mini, playbackIndicator,
-         preview, toast, tabBar, sidebar, dropOverlay].forEach { addSubview($0) }
+         preview, toast, controls.markerPopup, tabBar, sidebar, dropOverlay].forEach { addSubview($0) }
         [toast, preview, info, tabBar, sidebar].forEach { $0.isHidden = true }
         registerForDraggedTypes([.fileURL])
         updateVisibility()
@@ -149,6 +153,8 @@ final class PlayerSurface: NSView {
         mini.isHidden = !visible || !miniMode
         updateFilename()
         if !visible || miniMode {
+            if controlReturn != nil { finishControlReturn() }
+            controls.markerPopup.dismiss()
             controls.endRepositioning()
             controls.seek.resetHover()
             hidePreview()
@@ -157,10 +163,59 @@ final class PlayerSurface: NSView {
 
     func moveControls(to origin: NSPoint?) {
         let layout = ControlBarLayout(video: videoBounds)
-        controlPosition = origin.map { layout.position(for: $0, previous: controlPosition) }
-        if origin == nil { controls.seek.resetHover() }
+        if let origin {
+            cancelControlReturn()
+            controlPosition = layout.position(for: origin, previous: controlPosition)
+        } else {
+            guard controlReturn == nil else { return }
+            controls.markerPopup.dismiss()
+            controls.seek.resetHover()
+            let home = layout.frame(at: nil)
+            let distance = hypot(controls.frame.minX - home.minX, controls.frame.minY - home.minY)
+            if controlPosition != nil, distance > 1, !controls.isHidden,
+               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+               let screen = window?.screen ?? NSScreen.main {
+                let link = screen.displayLink(target: self, selector: #selector(stepControlReturn(_:)))
+                link.preferredFrameRateRange = PlaybackIndicator.frameRateRange(maximumFramesPerSecond: screen.maximumFramesPerSecond)
+                let duration = min(0.43, 0.16 + sqrt(distance) * 0.01)
+                controlReturn = (link, CACurrentMediaTime(), duration)
+                controls.returnProgress = 0
+                link.add(to: .main, forMode: .common)
+                return
+            }
+            controlPosition = nil
+        }
         needsLayout = true
         layoutSubtreeIfNeeded()
+    }
+
+    private func cancelControlReturn() {
+        controlReturn?.link.invalidate()
+        controlReturn = nil
+        controls.returnProgress = nil
+    }
+
+    private func finishControlReturn() {
+        cancelControlReturn()
+        controlPosition = nil
+        needsLayout = true
+    }
+
+    @objc private func stepControlReturn(_ link: CADisplayLink) {
+        guard let motion = controlReturn, motion.link === link else { return }
+        if controls.seek.dragging || controls.volume.dragging {
+            moveControls(to: controls.frame.origin)
+            return
+        }
+        let t = max(0, (link.targetTimestamp - motion.start) / motion.duration)
+        if t >= 1 {
+            finishControlReturn()
+        } else {
+            // Start at rest, reach peak speed one third of the way in and coast to a stop.
+            controls.returnProgress = t * t * (6 - 8 * t + 3 * t * t)
+        }
+        // Move the actual view so hit testing follows the visible controls.
+        layoutControls()
     }
 
     func showTabs(_ visible: Bool) {
@@ -199,7 +254,6 @@ final class PlayerSurface: NSView {
         welcome.frame = NSRect(x: 0, y: (h-252)/2, width: available, height: 252)
         music.frame = NSRect(x: mid - 36, y: h/2 + 14, width: 72, height: 72)
         song.frame = NSRect(x: 32, y: h/2 - 31, width: available - 64, height: 26)
-        controls.frame = ControlBarLayout(video: videoBounds).frame(at: controlPosition)
         mini.frame = NSRect(x: mid - 69, y: 12, width: 138, height: 42)
         if panelW > 0 {
             sidebar.frame = NSRect(x: w - panelW, y: 0, width: panelW, height: h)
@@ -207,17 +261,27 @@ final class PlayerSurface: NSView {
             sideBorder.frame = NSRect(x: 0, y: 0, width: 1, height: h)
         }
         let fileWidth = min(max(32, available - 176), filenameText.intrinsicContentSize.width + 34)
-        filename.frame = NSRect(x: mid - fileWidth/2, y: h - 47, width: fileWidth, height: 32).integral
+        filename.frame = NSRect(x: mid - fileWidth/2, y: h - TimelinePreviewLayout.titleInset, width: fileWidth, height: 32).integral
         filenameText.frame = filename.bounds.insetBy(dx: 12, dy: 7)
+        dropOverlay.frame = videoBounds
+        layoutControls()
+    }
+
+    private func layoutControls() {
+        let available = videoBounds.width, mid = round(available / 2), h = bounds.height
+        controls.frame = ControlBarLayout(video: videoBounds).frame(at: controlPosition, returnProgress: controls.returnProgress ?? 0)
+        if !controls.markerPopup.isHidden { controls.markerPopup.place() }
         let toastWidth = min(max(0, available - 28), max(72, toastText.intrinsicContentSize.width + 34))
         var toastX = mid - toastWidth / 2
         if !info.isHidden && available >= 18 + 356 + 24 + toastWidth {
             toastX = max(toastX, 18 + 356 + 12)
         }
         var message = NSRect(x: toastX, y: miniMode ? h - 50 : h - 94, width: toastWidth, height: 36).integral
-        if !controls.isHidden && message.intersects(controls.frame.insetBy(dx: -6, dy: -6)) {
-            let above = controls.frame.maxY + 6
+        let controlArea = controls.markerPopup.isHidden ? controls.frame : controls.frame.union(controls.markerPopup.frame)
+        if !controls.isHidden && message.intersects(controlArea.insetBy(dx: -6, dy: -6)) {
+            let above = controlArea.maxY + 6
             message.origin.y = above + message.height <= h - 46 ? above : controls.frame.minY - message.height - 6
+            if message.minY < 0 { message.origin.y = min(above, h - message.height - 4) }
         }
         toast.frame = message
         toastText.frame = toast.bounds.insetBy(dx: 12, dy: 8)
@@ -225,7 +289,6 @@ final class PlayerSurface: NSView {
         if !toast.isHidden { obstacles.append(message) }
         info.frame = ControlBarLayout.readout(in: videoBounds, height: details.idealHeight, obstacles: obstacles)
         details.frame = info.bounds
-        dropOverlay.frame = videoBounds
         layoutPreview()
     }
     private func layoutPreview() {
@@ -233,22 +296,12 @@ final class PlayerSurface: NSView {
         controls.layoutSubtreeIfNeeded()
         let slider = controls.seek
         let x = slider.convert(NSPoint(x: 5 + value * (slider.bounds.width - 10), y: 0), to: self).x
-        let inset = !tabBar.isHidden ? VideoTabBar.barHeight : (filename.isHidden ? 0 : 47)
-        let captions = previewCaptions.frames(in: videoBounds)
-        func fit(_ obstacles: [CGRect]) -> CGRect {
-            TimelinePreviewLayout.fit(in: videoBounds, controls: controls.frame, anchorX: x,
-                                      width: preview.requestedWidth, timeWidth: preview.timeWidth,
-                                      topInset: inset, captions: captions, obstacles: obstacles)
-        }
-        var card = fit([])
-        // Never move the target because of a transient toast. Try to fit next
-        // to the HUD, then let the preview take priority only while it overlaps.
-        if !info.isHidden && card.intersects(info.frame) {
-            let beside = fit([info.frame])
-            if !beside.isEmpty && beside.width >= card.width * 0.75 && beside.height >= card.height * 0.75 {
-                card = beside
-            }
-        }
+        let inset = tabBar.isHidden ? TimelinePreviewLayout.titleInset : VideoTabBar.barHeight
+        let card = TimelinePreviewLayout.fit(in: videoBounds, controls: controls.frame, anchorX: x,
+                                             width: preview.requestedWidth, timeWidth: preview.timeWidth,
+                                             topInset: inset)
+        // The engine draws subtitles beneath this view. Temporarily yield
+        // overlapping HUDs instead of moving the preview off the pointer.
         for overlay in [info, toast] {
             let dim = !overlay.isHidden && !card.isEmpty && card.intersects(overlay.frame)
             let alpha: CGFloat = dim ? 0 : 1
@@ -259,22 +312,17 @@ final class PlayerSurface: NSView {
 
     private func hidePreview() {
         previewFraction = nil
-        previewCaptions = PreviewCaptions()
         info.alphaValue = 1
         toast.alphaValue = 1
         preview.hide()
     }
 
-    func refreshPreviewCaptions() {
-        guard previewFraction != nil, !audioOnly else { return }
-        if previewCaptions.update(from: engine) { layoutPreview() }
-    }
     func hover(_ value: Double?, duration: Double, file: URL? = nil, width: CGFloat = 0) {
         guard let value, value.isFinite, !controls.isHidden, !controls.isRepositioning, duration.isFinite, duration > 0 else {
             hidePreview()
             return
         }
-        if previewFraction == nil && !audioOnly { previewCaptions.update(from: engine) }
+        controls.markerPopup.dismiss()
         previewFraction = controls.seek.pointerFraction ?? value
         preview.show(url: audioOnly ? nil : file, fraction: value, duration: duration,
                      width: width, fine: controls.seek.isFineSeeking, fps: controls.seek.mediaFPS)
@@ -343,6 +391,7 @@ final class PlayerSurface: NSView {
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         incoming = draggedFiles(sender)
         guard !incoming.isEmpty else { endDrop(); return [] }
+        controls.markerPopup.dismiss()
         controls.seek.resetHover()
         playlist.endPreview()
         return draggingUpdated(sender)
