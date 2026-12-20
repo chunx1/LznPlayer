@@ -134,7 +134,8 @@ extension PlayerController {
                     .init("performance.status", "解码信息", .info(mediaDecodeInfo())),
                     .init("performance.details", "画面内播放信息", .button(ui.info.isHidden ? "显示" : "隐藏"), enabled: loaded)
                 ])
-            ])
+            ]),
+            AdvancedSection("associations", "默认播放器", "play.square.stack", [])
         ]
     }
 

@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 /// Synthetic destination callbacks only. No system cursor events, drag session
 /// or shared clipboard are involved.
@@ -34,6 +35,57 @@ private final class FileDrag: NSObject, NSDraggingInfo {
 }
 
 @main enum DropIntegration {
+    // Keep this fixture offscreen and use only fake handlers, including for the bulk action.
+    @MainActor static func checkAssociationPage() {
+        let target = URL(fileURLWithPath: "/mock/LznPlayer.app")
+        let other = URL(fileURLWithPath: "/mock/Other.app")
+        var assigned: [UTType] = []
+        let service = MediaAssociations(app: target, lookup: { assigned.contains($0) ? target : other },
+                                        change: { _, type in assigned.append(type) })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 411, height: 264),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let page = DefaultPlayerPage(service: service)
+        window.contentView = page
+        page.refresh()
+        page.focus()
+        page.layoutSubtreeIfNeeded()
+        let table = page.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? NSTableView }.first!
+        let buttons = page.subviews.compactMap { $0 as? NSButton }
+        precondition(window.firstResponder === table && table.selectedRow == 0)
+        precondition(assigned.isEmpty && table.numberOfRows == MediaFormat.list(.video).count)
+        func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+            let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "",
+                charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
+            precondition(table.performKeyEquivalent(with: key))
+        }
+        key(125)
+        precondition(table.selectedRow == 1)
+        key(126)
+        key(49)
+        page.refresh()
+        precondition(buttons.contains { $0.title == "应用所选 (1)" })
+        key(36, .command)
+        wait("apply MP4") { assigned == [.mpeg4Movie] && buttons.contains { $0.title == "应用所选" } }
+        key(124)
+        precondition(table.numberOfRows == MediaFormat.list(.audio).count)
+        key(49)
+        key(123)
+        key(36, .command)
+        precondition(assigned == [.mpeg4Movie])
+        let allVideo = buttons.first { $0.title == "设为默认视频播放器" }!
+        allVideo.performClick(nil)
+        let expected = MediaFormat.list(.video).compactMap(\.type)
+        wait("apply videos") { assigned.count == expected.count && !allVideo.isEnabled }
+        precondition(Set(assigned) == Set(expected) && !assigned.contains(.mp3))
+        if MediaFormat.list(.video).allSatisfy({ $0.type != nil }) {
+            precondition(allVideo.isHidden && page.subviews.contains {
+                !$0.isHidden && ($0 as? NSTextField)?.stringValue == "已是默认视频播放器"
+            })
+        }
+        print("Default player page passed (keyboard, selection, refresh and video-only bulk action)")
+    }
+
     @MainActor static func wait(_ message: String, until ready: () -> Bool) {
         let deadline = Date(timeIntervalSinceNow: 6)
         while !ready() {
@@ -55,6 +107,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         let app = NSApplication.shared
         _ = app.setActivationPolicy(.prohibited)
         precondition(app.activationPolicy() == .prohibited)
+        checkAssociationPage()
         let defaults = UserDefaults.standard
         defaults.register(defaults: AdvancedMedia.defaults)
         defaults.register(defaults: SubtitleOptions.defaults)
@@ -68,13 +121,17 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         window.contentView = surface
         AdvancedPanel.register(sections: player.advancedSections(), defaults: defaults)
         precondition(player.advancedSections().map(\.id) == [
-            "playback", "video", "audio", "subtitles", "window", "playlist", "capture", "privacy", "performance"
+            "playback", "video", "audio", "subtitles", "window", "playlist", "capture", "privacy", "performance",
+            "associations"
         ])
         player.applyWindowStyle()
         precondition(window.styleMask.contains(.titled))
         surface.layoutSubtreeIfNeeded()
         player.connectUI()
         let appMenu = player.menu(.app)
+        let associations = appMenu.item(withTitle: "默认播放器…")
+        precondition(associations?.keyEquivalent == "," && associations?.keyEquivalentModifierMask == [.command, .option])
+        precondition(player.menu(.preferences).item(withTitle: "默认播放器…") != nil)
         precondition(surface.welcome.title.stringValue == "LznPlayer" && appMenu.title == "LznPlayer")
         for title in ["关于 LznPlayer", "隐藏 LznPlayer", "退出 LznPlayer"] {
             precondition(appMenu.item(withTitle: title) != nil)

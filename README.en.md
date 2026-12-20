@@ -24,6 +24,16 @@ Open **LznPlayer → 关于 LznPlayer** or **帮助 → 联系作者** to copy t
 | Copy the current frame | Press ⇧⌘C |
 | Customize the mouse and keyboard | Press ⌘, or F5 |
 
+## Set LznPlayer as the default
+
+Press **⌥⌘,** (Option–Command–Comma), or choose **操作设置 → 默认播放器…**. You can also select **默认播放器** in the **进阶设置** sidebar.
+
+The list shows the current app for each format. Set LznPlayer as the default for video or audio in one click, or check individual formats.
+
+Use **Left** and **Right** to switch between video and audio, **Up** and **Down** to move through the list, and **Space** to toggle a checkbox. Press **⌘A** to select all available formats in the current category, or press it again to clear the selection. Press **⌘Return** to apply.
+
+Opening the page or checking a box leaves your defaults unchanged. When you apply changes, macOS may ask for confirmation for each file type. Extensions that share a system file type are grouped together. LznPlayer skips ambiguous types and leaves subtitles and folders alone.
+
 ## Build on macOS
 
 Use Xcode with the macOS 26 SDK or later, system Python 3 and a compatible libmpv 2 build. The build reads libraries in `/Applications/IINA.app/Contents/Frameworks` by default. Set `IINA_FRAMEWORKS` to use another compatible directory. LznPlayer loads the copied libraries from its own application bundle.
@@ -53,7 +63,7 @@ The playback tests need ffmpeg, a graphical session and hardware H.264 decoding.
 
 ## Local test image
 
-Version 0.8.8 (build 18) uses ad hoc signing and has no Apple notarization ticket. Its Intel slice has passed static inspection. Playback tests were run on Apple silicon. The installer stays local.
+Version 0.8.9 (build 19) uses ad hoc signing and has no Apple notarization ticket. Its Intel slice has passed static inspection. Playback tests were run on Apple silicon. The installer stays local.
 
 Use Python 3.11 or later for the packaging environment.
 
@@ -63,4 +73,4 @@ build/dmg-tools/bin/python -m pip install -r Tools/dmg-requirements.txt
 ./Tools/package-test.sh --all
 ```
 
-Each image is mounted, checked and saved with its SHA-256 file in `build/packages/0.8.8-18/`. For one image, replace `--all` with `--universal` (the default), `--arm64` or `--x86_64`. See [dependency and distribution notes](docs/DISTRIBUTION.md) before sharing a build.
+Each image is mounted, checked and saved with its SHA-256 file in `build/packages/0.8.9-19/`. For one image, replace `--all` with `--universal` (the default), `--arm64` or `--x86_64`. See [dependency and distribution notes](docs/DISTRIBUTION.md) before sharing a build.

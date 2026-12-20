@@ -9,6 +9,9 @@ for name in Bindings DropTarget PlaybackPolicy PlaybackTuning PerformanceMetrics
     swiftc -swift-version 5 -warnings-as-errors "Sources/$name.swift" "Tests/$name"Tests.swift -o "build/$name"Tests
     "build/$name"Tests
 done
+swiftc -swift-version 5 -warnings-as-errors Sources/MediaLibrary.swift Sources/MediaAssociations.swift \
+    Tests/MediaAssociationsTests.swift -o build/MediaAssociationsTests
+build/MediaAssociationsTests
 ./Tests/thumbnail-smoke.sh
 ./Tests/engine-smoke.sh
 ./Tests/advanced-media-smoke.sh

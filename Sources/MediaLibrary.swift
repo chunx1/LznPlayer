@@ -3,12 +3,12 @@ import Foundation
 /// Playlist and local playback history. Directory scans are independent
 /// of the playlist, so callers can run them off the UI thread.
 final class MediaLibrary {
-    private static let videoExtensions: Set<String> = [
+    static let videoExtensions: Set<String> = [
         "3g2", "3gp", "asf", "avi", "divx", "dv", "f4v", "flv", "h264", "h265",
         "hevc", "m2t", "m2ts", "m2v", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg",
         "mts", "mxf", "ogv", "qt", "rm", "rmvb", "ts", "vob", "webm", "wmv"
     ]
-    private static let audioExtensions: Set<String> = [
+    static let audioExtensions: Set<String> = [
         "aac", "ac3", "aif", "aiff", "alac", "amr", "ape", "caf", "dff", "dsf",
         "dts", "eac3", "flac", "m4a", "m4b", "mka", "mp2", "mp3", "oga", "ogg",
         "opus", "tak", "tta", "wav", "weba", "wma", "wv"

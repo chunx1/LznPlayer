@@ -133,6 +133,7 @@ extension PlayerController: NSMenuDelegate {
         case .app:
             add("关于 \(playerName)") { $0.aboutPanel.showWindow(nil) }
             add("快捷键与鼠标…", ",", .command) { $0.preferences.show() }
+            add("默认播放器…", ",", [.command, .option]) { $0.showAdvanced("associations") }
             divider()
             add("隐藏 \(playerName)", "h", .command) { _ in NSApp.hide(nil) }
             add("隐藏其他", "h", [.command,.option]) { _ in NSApp.hideOtherApplications(nil) }
@@ -311,6 +312,7 @@ extension PlayerController: NSMenuDelegate {
         case .preferences:
             command(.preferences, "快捷键与鼠标…", icon: "keyboard")
             add("进阶设置…", icon: "slider.horizontal.3") { $0.showAdvanced() }
+            add("默认播放器…", icon: "play.square.stack") { $0.showAdvanced("associations") }
             divider()
             add("单击画面播放或暂停", check: bindings.action(for: .click) == .playPause) { player in
                 player.bindings.setMouse(.click, to: player.bindings.action(for: .click) == .playPause ? .none : .playPause)

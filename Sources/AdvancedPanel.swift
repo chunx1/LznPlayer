@@ -68,6 +68,19 @@ private final class AdvancedBody: NSView {
     let title = NSTextField(labelWithString: "")
     let reset = NSButton(title: "恢复本页默认", target: nil, action: nil)
     let pages = NSScrollView()
+    private(set) var associations: DefaultPlayerPage?
+
+    func showAssociations(_ active: Bool) {
+        if !active { associations?.stop() }
+        if active && associations == nil {
+            let page = DefaultPlayerPage()
+            page.frame = pages.frame
+            addSubview(page)
+            associations = page
+        }
+        pages.isHidden = active
+        associations?.isHidden = !active
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -114,6 +127,7 @@ private final class AdvancedBody: NSView {
         title.frame = NSRect(x: side + gutter + 2, y: height - 44, width: width - side - gutter - 166, height: 29)
         reset.frame = NSRect(x: width - gutter - 125, y: height - 46, width: 130, height: 31)
         pages.frame = NSRect(x: side + 1, y: 0, width: width - side - 1, height: height - 56)
+        associations?.frame = pages.frame
         (pages.documentView as? AdvancedPage)?.fit(width: pages.contentSize.width)
     }
 }
@@ -180,10 +194,11 @@ final class AdvancedPanel: NSWindowController, NSTableViewDataSource, NSTableVie
         reload(selecting: page ?? activeID)
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
+        if activeID == "associations" { body.associations?.focus() }
     }
 
     func refresh() {
-        guard window?.isVisible == true, !trackingSlider, !updating else { return }
+        guard window?.isVisible == true, activeID != "associations", !trackingSlider, !updating else { return }
         reload(selecting: activeID)
     }
 
@@ -213,7 +228,7 @@ final class AdvancedPanel: NSWindowController, NSTableViewDataSource, NSTableVie
         updating = true
         defer { updating = false }
         window?.makeFirstResponder(nil)
-        if let activeID { positions[activeID] = body.pages.contentView.bounds.minY }
+        if let activeID, activeID != "associations" { positions[activeID] = body.pages.contentView.bounds.minY }
         sections = getSections()
         Self.register(sections: sections, defaults: defaults)
         body.layoutSubtreeIfNeeded()
@@ -231,6 +246,12 @@ final class AdvancedPanel: NSWindowController, NSTableViewDataSource, NSTableVie
         activeID = section.id
         body.title.stringValue = section.title
         body.reset.isHidden = section.initialValues.isEmpty
+        body.showAssociations(section.id == "associations")
+        if section.id == "associations" {
+            body.associations?.refresh()
+            body.associations?.focus()
+            return
+        }
         let page = AdvancedPage(section: section, defaults: defaults, commit: { [weak self] key, value in
             self?.commit(key, value)
         }, tracking: { [weak self] dragging in
@@ -280,7 +301,12 @@ final class AdvancedPanel: NSWindowController, NSTableViewDataSource, NSTableVie
         }
     }
 
+    func windowDidBecomeKey(_ notification: Notification) {
+        if activeID == "associations" { body.associations?.refresh() }
+    }
+
     func windowWillClose(_ notification: Notification) {
+        body.associations?.stop()
         window?.makeFirstResponder(nil)
     }
 }
