@@ -1,20 +1,45 @@
 <p align="center"><img src="docs/Mark.png" width="88" alt="LznPlayer"></p>
 <h1 align="center">LznPlayer</h1>
-<p align="center">用你习惯的方式看。<br>macOS 14+ · Apple 芯片与 Intel · 简体中文界面</p>
+<p align="center"><strong>用你习惯的方式看。</strong><br>开源的 Mac 本地影音播放器 · macOS 14 及以上 · 简体中文界面</p>
 
-<p align="center"><a href="README.en.md">English</a> · <a href="#本地构建与测试">本地构建</a> · <a href="#默认操作">操作指南</a> · <a href="mailto:lznsupport@comprehensiveworld.store">联系作者</a></p>
+<p align="center"><a href="https://github.com/chunx1/LznPlayer/releases/latest">下载安装包</a> · <a href="#默认操作">操作指南</a> · <a href="https://github.com/chunx1/LznPlayer/issues/new">提交反馈</a> · <a href="#本地构建与测试">从源码构建</a> · <a href="README.en.md">English</a></p>
 
-在同一部电影里同时保留两处进度，预览下一集时让当前视频继续播放。控制栏挡住了画面里的字幕，就把它拖开。快捷键、鼠标侧键和滚轮都可以按自己的习惯设置。
+换了 Mac，看电影的习惯也要跟着换吗？在 LznPlayer 里，你可以双击播放、用滚轮调音量，也可以自己定义快捷键和鼠标侧键。
+
+- **找片时，眼前这部继续放。** 在右侧播放列表放大缩略图，滑过画面预览下一部。点错了进度，按 ⌘Z 就能回去。
+- **同一部电影，两处进度。** 按 ⌘T 打开第二个标签，对照开头与结尾，切回来时接着看。
+- **听清一句对白。** 两条字幕同屏显示，配合人声增强、区间循环和画中画，边听边记。控制栏挡住字幕时可以拖开，双击底部短横线就会滑回原位。
+- **带走喜欢的镜头。** 逐帧找画面，选择截图是否带字幕。按两次 B 标出起止，按颜色整理后导出独立 MP4，颜色标签会保留到访达。
+
+## 下载安装
+
+**[不确定芯片？下载通用版](https://github.com/chunx1/LznPlayer/releases/download/v0.8.14/LznPlayer-0.8.14-25-Universal.dmg)**　·　[发布说明和校验值](https://github.com/chunx1/LznPlayer/releases/tag/v0.8.14)
+
+在苹果菜单  →「关于本机」查看芯片或处理器。三个版本功能相同，选一个即可。安装包已包含播放引擎，无需另装 IINA、FFmpeg 或其他播放器。
+
+| 你的 Mac | 下载 0.8.14（构建 25） |
+| --- | --- |
+| 不确定机型，或在多台 Mac 间共用 | [通用版 · Universal](https://github.com/chunx1/LznPlayer/releases/download/v0.8.14/LznPlayer-0.8.14-25-Universal.dmg) |
+| 芯片一栏为 Apple M 系列 | [Apple 芯片版 · arm64](https://github.com/chunx1/LznPlayer/releases/download/v0.8.14/LznPlayer-0.8.14-25-AppleSilicon-arm64.dmg) |
+| 处理器一栏为 Intel | [Intel 版 · x86_64](https://github.com/chunx1/LznPlayer/releases/download/v0.8.14/LznPlayer-0.8.14-25-Intel-x86_64.dmg) |
+
+打开 DMG，把 LznPlayer 拖入「应用程序」。推出磁盘映像，再从「应用程序」打开。升级前先退出旧版本。
+
+> **首次打开请留意。** 这个版本采用本地临时签名，没有 Developer ID 签名，未经 Apple 公证。macOS 可能阻止首次打开。请先核对下载来源和 [SHA-256](https://github.com/chunx1/LznPlayer/releases/download/v0.8.14/SHA256SUMS.txt)。确认信任后，可按 [Apple 的说明](https://support.apple.com/zh-cn/102445) 在「系统设置 → 隐私与安全性」里对这个应用选择「仍要打开」。如果提示文件损坏、检测到恶意软件或校验不符，请停止安装。Apple 芯片上已验证播放，Intel 版已检查架构与依赖，尚未在 Intel 真机上测试。
+
+## 反馈与开源许可
 
 **作者**　[chunx1](https://github.com/chunx1)　　**支持邮箱**　[lznsupport@comprehensiveworld.store](mailto:lznsupport@comprehensiveworld.store)
 
-遇到问题或有功能建议，按 **⌥⌘I**、选择「帮助 → 在 GitHub 提交反馈…」，或从播放画面右键菜单进入[新建 Issue](https://github.com/chunx1/LznPlayer/issues/new)。播放器会在浏览器打开带版本号的草稿，不会附加文件路径、播放记录或日志。填写后由你在 GitHub 确认提交。私有仓库仅限有访问权限的账号，其他用户可通过邮件反馈。
+LznPlayer 的项目代码按 [GPL-3.0-only](LICENSE) 开源。发行版采用 libmpv 和基于 LGPL 2.1 或更高版本的 FFmpeg 库。第三方组件保留各自许可，详见[组件说明及对应源码](docs/DISTRIBUTION.md)。
+
+遇到问题或有功能建议，按 **⌥⌘I**、选择「帮助 → 在 GitHub 提交反馈…」，或从播放画面右键菜单进入[新建 Issue](https://github.com/chunx1/LznPlayer/issues/new)。播放器会在浏览器打开带版本号的草稿，不会附加文件路径、播放记录或日志。填写后由你在 GitHub 确认提交。GitHub Issue 对所有人公开，涉及隐私的内容请改用邮件。
 
 在「LznPlayer → 关于 LznPlayer」或「帮助 → 联系作者」中可以查看或复制邮箱。点击地址会打开默认邮件客户端，由你决定是否发送。反馈时请附上应用版本、macOS 版本、芯片型号与复现步骤，无需附上私人影片或完整文件路径。
 
 ## 开始使用
 
-本地构建后打开 LznPlayer，将文件或文件夹拖进窗口，也可以按 ⌘O。窗口采用系统配色，视频播放时移开鼠标约两秒后隐藏悬浮控件。「帮助」菜单里可查看操作指南。
+打开 LznPlayer，将文件或文件夹拖进窗口，也可以按 ⌘O。窗口采用系统配色，视频播放时移开鼠标约两秒后隐藏悬浮控件。「帮助」菜单里可查看操作指南。
 
 按空格、双击画面或点击播放按钮时，画面中央会短暂显示播放或暂停图标，约半秒后淡出。拖动进度条时的临时暂停不会显示图标。开启 macOS「减弱动态效果」后，图标只淡出，不放大。
 
@@ -180,9 +205,7 @@
 
 ## 本地构建与测试
 
-当前为 **0.8.14（构建 24）**。仓库只保存项目源码、文档和工具。DMG 仅用于本地测试，使用临时签名，未经 Apple 公证。请在公开分发前核对[依赖与分发说明](docs/DISTRIBUTION.md)。
-
-使用 Xcode、macOS 26 或更新的 SDK、系统 Python 3 和 libmpv 2。本机验证环境使用 Xcode 27.3 和 IINA 1.4.3 提供的动态库。默认从 `/Applications/IINA.app/Contents/Frameworks` 复制所需的库，也可通过 `IINA_FRAMEWORKS` 指定其他兼容目录。脚本不改动 IINA。应用运行时从自己的包内加载依赖。
+发布版依赖从上游源码构建。请按[重建步骤](docs/DISTRIBUTION.md)准备两种架构的库和许可文件。使用 Xcode 和 macOS 26 或更新的 SDK、系统 Python 3 和 libmpv 2。设置 `IINA_FRAMEWORKS` 指向重建好的 `Frameworks` 目录。若未设置，本地开发脚本也可读取已有 IINA 中的兼容库，便于本机测试，公开安装包不使用该路径。
 
 构建当前 Mac 的架构并打开播放器。
 
@@ -205,7 +228,7 @@ open build/LznPlayer.app
 
 ### 本地测试安装包
 
-首次打包时用 Python 3.11 或更新版本创建独立环境。下方命令依次构建通用版、Apple 芯片版和 Intel 版。每个磁盘映像都带「应用程序」快捷方式，挂载后会复查签名与依赖。三份测试 DMG 和各自的 SHA-256 校验文件位于 `build/packages/0.8.14-24/`。
+首次打包时用 Python 3.11 或更新版本创建独立环境。下方命令依次构建通用版、Apple 芯片版和 Intel 版。每个磁盘映像都带「应用程序」快捷方式，挂载后会复查签名与依赖。三份测试 DMG 和各自的 SHA-256 校验文件位于 `build/packages/0.8.14-25/`。
 
 ```sh
 python3 -m venv build/dmg-tools

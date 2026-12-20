@@ -41,13 +41,13 @@ static NSString *frameKey(NSString *version, double fraction, BOOL exact) {
 
 static BOOL configure(mpv_handle *player, BOOL poster, BOOL hardware) {
     const char *options[][2] = {
-        { "config", "no" }, { "load-scripts", "no" }, { "ytdl", "no" },
+        { "config", "no" },
         { "autoload-files", "no" }, { "access-references", "no" },
         { "demuxer", "lavf" }, { "demuxer-lavf-o", "protocol_whitelist=file" },
         { "cache", "no" }, { "cache-on-disk", "no" }, { "save-position-on-quit", "no" },
         { "demuxer-readahead-secs", "0.5" }, { "demuxer-max-bytes", "8MiB" },
         { "input-media-keys", "no" }, { "input-default-bindings", "no" },
-        { "osc", "no" }, { "osd-level", "0" }, { "sub", "no" },
+        { "osd-level", "0" }, { "sub", "no" },
         // Posters include duration for audio-only files. Scrubbing disables
         // audio decoding entirely. Neither mode can open a sound device.
         { "audio", poster ? "auto" : "no" }, { "ao", "null" }, { "mute", "yes" },
@@ -61,12 +61,7 @@ static BOOL configure(mpv_handle *player, BOOL poster, BOOL hardware) {
     for (size_t i = 0; i < sizeof(options) / sizeof(options[0]); i++) {
         if (mpv_set_option_string(player, options[i][0], options[i][1]) < 0) return NO;
     }
-    // load-scripts disables user scripts only. Repeated short-lived decoder
-    // instances do not need the built-in Lua overlays either. Older libmpv
-    // builds may lack individual switches.
-    mpv_set_option_string(player, "load-stats-overlay", "no");
-    mpv_set_option_string(player, "load-osd-console", "no");
-    mpv_set_option_string(player, "load-auto-profiles", "no");
+    if (LznDisableScripts(player) < 0) return NO;
     if (hardware && mpv_set_option_string(player, "hwdec-codecs", "hevc") >= 0) {
         mpv_set_option_string(player, "hwdec", "videotoolbox-copy");
     }

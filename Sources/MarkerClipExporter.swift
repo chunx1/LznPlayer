@@ -130,10 +130,10 @@ enum MarkerClipExporter {
         guard let player = mpv_create() else { throw Failure.encoding }
         defer { mpv_terminate_destroy(player) }
         let options = [
-            ("config", "no"), ("load-scripts", "no"), ("ytdl", "no"),
+            ("config", "no"),
             ("autoload-files", "no"), ("access-references", "no"), ("sub", "no"), ("audio-display", "no"),
             ("input-media-keys", "no"), ("input-default-bindings", "no"),
-            ("osc", "no"), ("osd-level", "0"), ("save-position-on-quit", "no"),
+            ("osd-level", "0"), ("save-position-on-quit", "no"),
             ("demuxer", "lavf"), ("demuxer-lavf-o", "protocol_whitelist=file"),
             ("cache-on-disk", "no"), ("hwdec", "no"), ("ocopy-metadata", "no"),
             // Hold until the selected tracks are known, even on very short clips.
@@ -145,10 +145,7 @@ enum MarkerClipExporter {
         for (name, value) in options {
             guard mpv_set_option_string(player, name, value) >= 0 else { throw Failure.encoding }
         }
-        for name in ["load-stats-overlay", "load-osd-console", "load-auto-profiles"] {
-            mpv_set_option_string(player, name, "no")
-        }
-        guard mpv_initialize(player) >= 0 else { throw Failure.encoding }
+        guard LznDisableScripts(player) >= 0, mpv_initialize(player) >= 0 else { throw Failure.encoding }
         let result = "loadfile".withCString { command in
             source.path.withCString { path in
                 var argv: [UnsafePointer<CChar>?] = [command, path, nil]

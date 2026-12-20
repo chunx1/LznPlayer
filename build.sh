@@ -41,6 +41,10 @@ app="$stage/$name.app"
 contents="$app/Contents"
 mkdir -p "$contents"/{MacOS,Resources,Frameworks}
 cp Info.plist "$contents/"
+cp LICENSE "$contents/Resources/LICENSE.txt"
+if [[ -n "${LZN_LICENSES:-}" ]]; then
+    cp -R "$LZN_LICENSES" "$contents/Resources/ThirdParty"
+fi
 
 if [[ -f Tools/Icon.swift ]]; then
     for icon in "$directory/AppIcon.icns" "$directory"/Mark{,@2x}.png; do
@@ -62,7 +66,7 @@ for arch in "${architectures[@]}"; do
     echo "编译  $target"
     clang -target "$target" -fobjc-arc -O2 -c Engine/MotVideoView.m -o "$obj/MotVideoView.o"
     clang -target "$target" -fobjc-arc -O2 -c Engine/MotThumbnail.m -o "$obj/MotThumbnail.o"
-    swiftc -target "$target" -swift-version 5 -whole-module-optimization \
+    swiftc -target "$target" -swift-version 5 -whole-module-optimization -file-prefix-map "$PWD=." \
         -import-objc-header Engine/BridgingHeader.h Sources/*.swift "$obj/MotVideoView.o" "$obj/MotThumbnail.o" \
         -framework AppKit -framework QuartzCore -framework OpenGL -framework CoreVideo \
         "$contents/Frameworks/libmpv.2.dylib" -Xlinker -rpath -Xlinker @executable_path/../Frameworks \

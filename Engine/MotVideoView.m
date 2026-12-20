@@ -255,11 +255,11 @@ static void *resolveGL(void * __unused opaque, const char *name) {
     _player = mpv_create();
     if (!_player) return NO;
     const char *options[][2] = {
-        { "config", "no" }, { "load-scripts", "no" },
+        { "config", "no" },
         { "vo", "libmpv" }, { "hwdec", "auto-safe" },
         { "idle", "yes" }, { "keep-open", "yes" }, { "pause", "no" },
         { "input-default-bindings", "no" }, { "input-vo-keyboard", "no" },
-        { "input-media-keys", "no" }, { "osc", "no" }, { "osd-level", "0" },
+        { "input-media-keys", "no" }, { "osd-level", "0" },
         { "volume-max", "150" }, { "sub-auto", "fuzzy" }
     };
     for (size_t i = 0; i < sizeof(options) / sizeof(options[0]); i++) {
@@ -268,12 +268,7 @@ static void *resolveGL(void * __unused opaque, const char *name) {
             return NO;
         }
     }
-    // load-scripts=no only suppresses user scripts. Avoid separate Lua states
-    // for built-ins that the native UI doesn't use. Some builds omit them.
-    for (NSString *name in @[@"ytdl", @"load-stats-overlay", @"load-osd-console", @"load-auto-profiles"]) {
-        mpv_set_option_string(_player, name.UTF8String, "no");
-    }
-    if (mpv_initialize(_player) < 0) {
+    if (LznDisableScripts(_player) < 0 || mpv_initialize(_player) < 0) {
         [self shutdown];
         return NO;
     }

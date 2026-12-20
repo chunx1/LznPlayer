@@ -1,14 +1,37 @@
 <p align="center"><img src="docs/Mark.png" width="88" alt="LznPlayer"></p>
 <h1 align="center">LznPlayer</h1>
-<p align="center">Watch your way.<br>macOS 14+ · Apple silicon and Intel · Simplified Chinese interface</p>
+<p align="center"><strong>Watch your way.</strong><br>An open-source local media player for Mac · macOS 14 or later · Simplified Chinese interface</p>
 
-<p align="center"><a href="README.md">简体中文</a> · <a href="#build-on-macos">Build on macOS</a> · <a href="mailto:lznsupport@comprehensiveworld.store">Get support</a></p>
+<p align="center"><a href="https://github.com/chunx1/LznPlayer/releases/latest">Download</a> · <a href="#getting-started">Controls</a> · <a href="https://github.com/chunx1/LznPlayer/issues/new">Send feedback</a> · <a href="#build-on-macos">Build on macOS</a> · <a href="README.md">简体中文</a></p>
 
-Compare the opening and closing shots of the same film in two tabs. Skim the next video in the playlist while the current one keeps playing. If the controls cover subtitles in the picture, drag them out of the way.
+Keep the controls you like when you switch to a Mac. Double-click to play, scroll to adjust the volume, or assign your own shortcuts and mouse buttons.
+
+- **Find what to watch next.** Resize playlist thumbnails and skim another film without interrupting playback. Press ⌘Z to undo a jump.
+- **Keep two places in one film.** Press ⌘T to open a second tab. Compare the opening and closing shots without losing your place.
+- **Follow the dialogue.** View two subtitle tracks, boost voices, loop a line or switch to picture in picture. Drag the controls away from the subtitles and double-click the handle to return them.
+- **Keep a shot or a scene.** Step through frames and save a still with or without subtitles. Press B twice to mark a clip. Organize clips by color and export individual MP4 files with matching Finder tags.
+
+## Download and install
+
+Check **Apple menu → About This Mac**. Pick one installer. All three include the playback engine and work without a separate copy of IINA or FFmpeg.
+
+| Mac | Download 0.8.14 (build 25) |
+| --- | --- |
+| Unsure, or using both kinds of Mac | [Universal](https://github.com/chunx1/LznPlayer/releases/download/v0.8.14/LznPlayer-0.8.14-25-Universal.dmg) |
+| Apple M series | [Apple silicon · arm64](https://github.com/chunx1/LznPlayer/releases/download/v0.8.14/LznPlayer-0.8.14-25-AppleSilicon-arm64.dmg) |
+| Intel processor | [Intel · x86_64](https://github.com/chunx1/LznPlayer/releases/download/v0.8.14/LznPlayer-0.8.14-25-Intel-x86_64.dmg) |
+
+Quit any previous version. Open the DMG, drag LznPlayer into Applications, eject the disk image and launch the app from Applications.
+
+> **First launch.** This build is ad hoc signed. It has no Developer ID signature or Apple notarization. macOS may block the first launch. Verify the download source and [SHA-256 checksum](https://github.com/chunx1/LznPlayer/releases/download/v0.8.14/SHA256SUMS.txt). If you trust this copy, see [Apple's instructions](https://support.apple.com/en-us/102445) for Open Anyway under System Settings → Privacy & Security. Stop if the checksum differs or macOS reports damage or malware. Playback was tested on Apple silicon. The Intel build passed architecture and dependency checks but has not been tested on Intel hardware.
+
+## Feedback and license
 
 **Author** [chunx1](https://github.com/chunx1) · **Support** [lznsupport@comprehensiveworld.store](mailto:lznsupport@comprehensiveworld.store)
 
-Press **⌥⌘I**, choose **帮助 → 在 GitHub 提交反馈…** or use the video context menu to [open an Issue](https://github.com/chunx1/LznPlayer/issues/new). The browser opens a draft with the app version. No media path, history or logs are attached. You review and submit it on GitHub. While the repository is private, people without access can use email instead.
+LznPlayer is released under [GPL-3.0-only](LICENSE). It uses libmpv under GPL version 2 or later and FFmpeg libraries under LGPL version 2.1 or later. Third-party components retain their own licenses. See the [distribution notes and corresponding source](docs/DISTRIBUTION.md).
+
+Press **⌥⌘I**, choose **帮助 → 在 GitHub 提交反馈…** or use the video context menu to [open an Issue](https://github.com/chunx1/LznPlayer/issues/new). The browser opens a draft with the app version. No media path, history or logs are attached. You review and submit it on GitHub. Issues are public. For private reports, please use email.
 
 Open **LznPlayer → 关于 LznPlayer** or **帮助 → 联系作者** to copy the address or start an email. Include the app version, macOS version, chip and steps to reproduce the issue. Please omit private media and personal file paths.
 
@@ -54,7 +77,7 @@ Opening the page or checking a box leaves your defaults unchanged. When you appl
 
 ## Build on macOS
 
-Use Xcode with the macOS 26 SDK or later, system Python 3 and a compatible libmpv 2 build. The build reads libraries in `/Applications/IINA.app/Contents/Frameworks` by default. Set `IINA_FRAMEWORKS` to use another compatible directory. LznPlayer loads the copied libraries from its own application bundle.
+Use Xcode with the macOS 26 SDK or later, system Python 3 and libmpv 2. Follow the [runtime rebuild instructions](docs/DISTRIBUTION.md) to set `IINA_FRAMEWORKS` to the compiled library directory. For local testing only, the build also accepts compatible libraries from an installed IINA when this variable is unset. Public builds use the source-built runtime.
 
 ```sh
 ./build.sh
@@ -81,7 +104,7 @@ The playback tests need ffmpeg, a graphical session and hardware H.264 decoding.
 
 ## Local test image
 
-Version 0.8.14 (build 24) uses ad hoc signing and has no Apple notarization ticket. Its Intel slice has passed static inspection. Playback tests were run on Apple silicon. The installer stays local.
+The following commands create local test images. For release packaging with notices, see [distribution notes](docs/DISTRIBUTION.md).
 
 Use Python 3.11 or later for the packaging environment.
 
@@ -91,4 +114,4 @@ build/dmg-tools/bin/python -m pip install -r Tools/dmg-requirements.txt
 ./Tools/package-test.sh --all
 ```
 
-Each image is mounted, checked and saved with its SHA-256 file in `build/packages/0.8.14-24/`. For one image, replace `--all` with `--universal` (the default), `--arm64` or `--x86_64`. See [dependency and distribution notes](docs/DISTRIBUTION.md) before sharing a build.
+Each image is mounted, checked and saved with its SHA-256 file in `build/packages/0.8.14-25/`. For one image, replace `--all` with `--universal` (the default), `--arm64` or `--x86_64`. See [dependency and distribution notes](docs/DISTRIBUTION.md) before sharing a build.

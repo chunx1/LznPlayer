@@ -22,6 +22,16 @@ fi
 version=$(plutil -extract CFBundleShortVersionString raw Info.plist)
 number=$(plutil -extract CFBundleVersion raw Info.plist)
 destination="build/packages/$version-$number"
+suffix=-Test
+if [[ "${LZN_RELEASE:-0}" == 1 ]]; then
+    : "${IINA_FRAMEWORKS:?Point to the freshly built libraries}"
+    : "${LZN_LICENSES:?Point to the dependency notices directory}"
+    for component in ass mpv placebo ffmpeg; do
+        [[ -d "$LZN_LICENSES/$component" ]] || { echo "Missing notices for $component" >&2; exit 1; }
+    done
+    destination="build/release/$version-$number"
+    suffix=""
+fi
 mkdir -p "$destination"
 work=$(mktemp -d "$PWD/build/.package.XXXXXXXX")
 mount="$work/volume"
@@ -44,7 +54,7 @@ for arch in "${targets[@]}"; do
     esac
     ./build.sh "--$arch"
     app="build/$arch/LznPlayer.app"
-    name="LznPlayer-$version-$number-$label-Test.dmg"
+    name="LznPlayer-$version-$number-$label$suffix.dmg"
     image="$work/images/$name"
     "$work/Artwork" "$work" "$edition"
     "$builder" -s Tools/dmg-settings.py -D "art=$work" -D "app=$app" "LznPlayer $version $label" "$image"
@@ -56,6 +66,19 @@ for arch in "${targets[@]}"; do
     [[ -s "$mount/.DS_Store" && -s "$mount/.background.tiff" ]]
     /usr/bin/python3 Tools/check-universal.py --arch "$arch" "$mount/LznPlayer.app"
     diff -qr "$app" "$mount/LznPlayer.app"
+    if [[ -z "$suffix" ]]; then
+        cmp LICENSE "$app/Contents/Resources/LICENSE.txt"
+        diff -qr "$LZN_LICENSES" "$app/Contents/Resources/ThirdParty"
+        /usr/bin/python3 - "$app" <<'PYTHON'
+import sys
+from pathlib import Path
+for f in (Path(sys.argv[1]) / "Contents").rglob("*"):
+    if f.is_file() and f.suffix != ".icns":
+        data = f.read_bytes()
+        if any(pattern in data for pattern in (b"/Users/", b"/private/var/folders/", b"/Applications/IINA.app/")):
+            raise SystemExit("Check local path in " + f.name)
+PYTHON
+    fi
     hdiutil detach "$mount" > /dev/null
     attached=false
     (cd "$work/images" && shasum -a 256 "$name" > "$name.sha256")
@@ -63,4 +86,4 @@ done
 
 # Only replace the requested images after the entire batch has passed verification.
 mv "$work/images/"*.dmg "$work/images/"*.dmg.sha256 "$destination/"
-echo "本机测试包（临时签名，未公证）  $PWD/$destination/"
+echo "本地安装包（临时签名，未公证）  $PWD/$destination/"

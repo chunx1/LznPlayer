@@ -9,6 +9,7 @@
 #include <mpv/render_gl.h>
 #else
 
+enum { MPV_ERROR_OPTION_NOT_FOUND = -5 };
 typedef struct mpv_handle mpv_handle;
 typedef struct mpv_render_context mpv_render_context;
 typedef enum {
@@ -120,3 +121,17 @@ int mpv_render_context_get_info(mpv_render_context *, mpv_render_param);
 int mpv_render_context_render(mpv_render_context *, mpv_render_param *);
 
 #endif
+
+// Script-free builds omit these options. For builds with scripting enabled,
+// still require successful suppression of user scripts and built-in overlays.
+static inline int LznDisableScripts(mpv_handle *player) {
+    const char *options[] = {
+        "load-scripts", "osc", "ytdl", "load-stats-overlay",
+        "load-osd-console", "load-auto-profiles"
+    };
+    for (unsigned i = 0; i < sizeof(options) / sizeof(*options); ++i) {
+        int status = mpv_set_option_string(player, options[i], "no");
+        if (status < 0 && status != MPV_ERROR_OPTION_NOT_FOUND) return status;
+    }
+    return 0;
+}

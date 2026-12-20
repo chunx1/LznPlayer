@@ -8,7 +8,9 @@ if [[ ! -r "$frameworks/libmpv.2.dylib" ]]; then
     exit 1
 fi
 frameworks=$(cd "$frameworks" && pwd)
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/MotPlayerSmoke.XXXXXXXX")
+# mpv normalizes consecutive separators in its path property.
+base=${TMPDIR:-/tmp}
+tmp=$(mktemp -d "${base%/}/MotPlayerSmoke.XXXXXXXX")
 trap 'rm -r "$tmp"' EXIT
 
 # Generate a silent, local fixture. No user media or audio device is needed.

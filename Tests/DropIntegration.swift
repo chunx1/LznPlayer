@@ -168,7 +168,9 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             return field.attributedStringValue.attribute(.link, at: 0, effectiveRange: nil) as? URL
         }
         precondition(links.map(\.absoluteString).sorted() == [
-            "https://github.com/chunx1", feedback.absoluteString, "mailto:lznsupport@comprehensiveworld.store"
+            "https://github.com/chunx1",
+            "https://github.com/chunx1/LznPlayer/blob/main/docs/DISTRIBUTION.md",
+            feedback.absoluteString, "mailto:lznsupport@comprehensiveworld.store"
         ])
         precondition(fields.contains { $0.stringValue == AboutPanel.support && $0.isSelectable })
         player.setRepresentedFile()

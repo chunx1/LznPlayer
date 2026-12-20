@@ -28,7 +28,7 @@ final class AboutPanel: NSWindowController {
         """)]
         return url.url!
     }()
-    static let feedbackHint = "打开 LznPlayer 的新建 Issue 页面。需要仓库访问权限，也可以通过邮件反馈。"
+    static let feedbackHint = "打开 LznPlayer 的新建 Issue 页面。提交内容公开可见，请勿包含私人信息。也可以通过邮件反馈。"
 
     init() {
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 382, height: 348),
@@ -60,6 +60,7 @@ final class AboutPanel: NSWindowController {
                     .link: destination, .font: font, .foregroundColor: NSColor.linkColor
                 ])
                 if destination == Self.feedbackURL { field.toolTip = Self.feedbackHint }
+                else if destination.lastPathComponent == "DISTRIBUTION.md" { field.toolTip = "在 GitHub 查看源码和许可说明" }
                 else { field.toolTip = destination.scheme == "mailto" ? "点击写邮件，或选中地址复制" : "在 GitHub 查看作者" }
             }
             field.sizeToFit()
@@ -83,7 +84,10 @@ final class AboutPanel: NSWindowController {
               color: .labelColor, link: Self.feedbackURL.absoluteString)
         label(Self.support, y: 62, font: .systemFont(ofSize: 14),
               color: .labelColor, link: "mailto:\(Self.support)")
-        label(info["NSHumanReadableCopyright"] as? String ?? Self.author, y: 22,
+        label("GPLv3 · mpv · FFmpeg · 第三方许可与源码 ↗", y: 35,
+              font: .systemFont(ofSize: 11), color: .secondaryLabelColor,
+              link: "https://github.com/\(Self.author)/LznPlayer/blob/main/docs/DISTRIBUTION.md")
+        label(info["NSHumanReadableCopyright"] as? String ?? Self.author, y: 13,
               font: .systemFont(ofSize: 11), color: .secondaryLabelColor)
         panel.initialFirstResponder = nil
     }
