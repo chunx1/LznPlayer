@@ -107,21 +107,23 @@ struct VideoWindowGeometry {
         return PlaylistGeometry.fitted(CGRect(x: x, y: y, width: target.width, height: target.height), in: screen)
     }
 
-    func fitted(_ frame: CGRect) -> CGRect {
-        let w = videoWidth(frame.width)
-        // Keep the long edge stable when rotating or switching between
-        // portrait and landscape. Don't quantize the size repeatedly.
-        let target = max(w, frame.height) * min(1, aspect)
-        let fitted = size(videoWidth: target)
-        // Keep an already aligned AppKit frame. Recentring a sub-point
-        // rounding difference can otherwise shift a portrait window by one
-        // point every time the playlist is opened and closed.
-        if abs(fitted.width - frame.width) < 0.5, abs(fitted.height - frame.height) < 0.5 {
-            return PlaylistGeometry.fitted(frame, in: screen)
-        }
-        let x = frame.minX + (w - videoWidth(fitted.width)) / 2
-        let y = frame.midY - fitted.height / 2
-        return PlaylistGeometry.fitted(CGRect(origin: CGPoint(x: x, y: y), size: fitted), in: screen)
+    func fitted(_ frame: CGRect, preferredLongEdge: CGFloat? = nil) -> CGRect {
+        // AppKit's upper left is (minX, maxY). Limit the size before placing
+        // the frame so a taller or wider movie cannot push that corner away.
+        // Recover a usable origin if a display was disconnected or the user
+        // dragged most of the window offscreen.
+        let minimum = minimumSize
+        let left = max(screen.minX, min(frame.minX, screen.maxX - min(frame.width, minimum.width)))
+        let top = min(screen.maxY, max(frame.maxY, screen.minY + min(frame.height, minimum.height)))
+        let room = CGRect(x: left, y: screen.minY, width: screen.maxX - left, height: top - screen.minY)
+        let anchored = VideoWindowGeometry(screen: room, sidebar: sidebar, mini: mini, aspect: aspect)
+        guard anchored.maximumWidth > 0 else { return PlaylistGeometry.fitted(frame, in: screen) }
+        let longEdge = preferredLongEdge ?? max(videoWidth(frame.width), frame.height)
+        let fitted = anchored.size(videoWidth: longEdge * min(1, aspect))
+        // Preserve an already pixel-aligned frame when reopening the playlist.
+        if screen.contains(frame), abs(fitted.width - frame.width) < 0.5,
+           abs(fitted.height - frame.height) < 0.5 { return frame }
+        return CGRect(x: left, y: top - fitted.height, width: fitted.width, height: fitted.height)
     }
 }
 

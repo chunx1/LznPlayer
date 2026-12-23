@@ -31,8 +31,8 @@ extension DropIntegration {
             precondition(player.paused == paused && engine.getString("pause") == (paused ? "yes" : "no"))
             precondition(!indicator.isHidden && indicator.paused == paused)
             let rect = indicator.convert(indicator.bounds, to: ui)
-            precondition(!rect.isEmpty && ui.videoBounds.contains(rect))
-            precondition(abs(rect.midX - ui.videoBounds.midX) <= 1 && abs(rect.midY - ui.videoBounds.midY) <= 1)
+            precondition(!rect.isEmpty && engine.frame.contains(rect))
+            precondition(abs(rect.midX - engine.frame.midX) <= 1 && abs(rect.midY - engine.frame.midY) <= 1)
             let center = NSPoint(x: indicator.frame.midX, y: indicator.frame.midY)
             precondition(indicator.hitTest(center) == nil, "The indicator intercepted a click on the video")
 

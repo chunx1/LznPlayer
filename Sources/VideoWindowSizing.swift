@@ -10,6 +10,9 @@ struct VideoWindowSizing {
         var target: NSSize?
     }
     var live: LiveResize?
+    // A portrait clip can be limited by the bottom edge. Remember the user's
+    // requested long edge until they resize the video area themselves.
+    var lastFit: (videoSize: NSSize, longEdge: CGFloat)?
     var pendingFit = false
     var applyingFrame = false
 }
@@ -50,20 +53,31 @@ extension PlayerController {
         guard !fullScreen, !transitioningFullscreen, videoWindowSizing.live == nil,
               let screen = window.screen?.visibleFrame else { return }
         let frame = window.frame
-        let target = fit ? geometry(in: screen)?.fitted(frame) ?? frame : frame
-        setVideoFrame(target, in: screen)
+        if fit, let geometry = geometry(in: screen) {
+            func videoSize(_ rect: NSRect) -> NSSize {
+                NSSize(width: geometry.videoWidth(rect.width), height: rect.height)
+            }
+            let current = videoSize(frame)
+            let previous = videoWindowSizing.lastFit
+            let edge = previous.flatMap { $0.videoSize == current ? $0.longEdge : nil } ?? max(current.width, current.height)
+            setVideoFrame(geometry.fitted(frame, preferredLongEdge: edge), in: screen)
+            videoWindowSizing.lastFit = (videoSize(window.frame), edge)
+        } else {
+            setVideoFrame(frame, in: screen)
+        }
         videoWindowSizing.pendingFit = false
     }
 
     func setVideoFrame(_ proposed: NSRect, in screen: NSRect) {
         videoWindowSizing.applyingFrame = true
         defer { videoWindowSizing.applyingFrame = false }
-        // Align origin and size separately. Rounding both edges of a
-        // centred window outwards can add a spare pixel to the video.
+        // Round the top edge and height independently. Rounding the lower
+        // edge instead can move the top by one backing pixel on each switch.
         let scale = window.backingScaleFactor
         func align(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
-        let frame = NSRect(x: align(proposed.minX), y: align(proposed.minY),
-                           width: align(proposed.width), height: align(proposed.height))
+        let height = align(proposed.height)
+        let frame = NSRect(x: align(proposed.minX), y: align(proposed.maxY) - height,
+                           width: align(proposed.width), height: height)
         let extra: CGFloat = ui.sidebar.isHidden ? 0 : PlaylistGeometry.width
         let standard = miniState == nil ? NSSize(width: PlaylistGeometry.minimumVideoWidth + extra, height: 330)
                                         : NSSize(width: 220, height: 150)
@@ -76,6 +90,7 @@ extension PlayerController {
     }
 
     func windowWillStartLiveResize(_ notification: Notification) {
+        videoWindowSizing.lastFit = nil
         // A resize initiated outside the content may enter native tracking
         // without a mouseDown. Retain the edge until the end notification.
         let drag = window.resizeDrag ?? VideoResizeDrag(frame: window.frame, point: window.mouseLocationOutsideOfEventStream)

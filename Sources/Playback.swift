@@ -5,6 +5,7 @@ extension PlayerController {
         connectTabs()
         connectMarkers()
         ui.welcome.onOpen = { [weak self] in self?.choose() }
+        ui.welcome.onDefaultPlayer = { [weak self] in self?.showAdvanced("associations") }
         ui.welcome.recent.run = { [weak self] button in self?.popup(.recent, from: button) }
         ui.onButton = { [weak self] input, event in
             guard let self else { return }
@@ -22,6 +23,8 @@ extension PlayerController {
         bar.open.run = { [weak self] _ in self?.choose() }
         bar.previous.run = { [weak self] _ in self?.adjacent(-1) }
         bar.next.run = { [weak self] _ in self?.adjacent(1) }
+        bar.rotate.isEnabled = false
+        bar.rotate.run = { [weak self] _ in self?.perform(.rotate) }
         bar.autoNext.run = { [weak self] _ in self?.toggleAutoNext() }
         bar.repeatButton.run = { [weak self] _ in
             guard let self else { return }
@@ -54,12 +57,14 @@ extension PlayerController {
         ui.playlist.onClearHistory = { [weak self] in self?.confirmClearHistory() }
         ui.playlist.onClose = { [weak self] in self?.togglePlaylist() }
         ui.playlist.onAdd = { [weak self] in self?.choose(adding: true) }
+        ui.playlist.onAddFolderVideos = { [weak self] file in self?.addFolderVideos(for: file) }
         ui.playlist.onPlay = { [weak self] index in self?.playPlaylistItem(index) }
         ui.playlist.onRevealFile = { [weak self] file in self?.revealInFinder(file) }
         ui.playlist.onSeek = { [weak self] file, fraction in
             self?.seekFromPlaylist(file, fraction: fraction)
         }
         ui.playlist.onRemove = { [weak self] index in self?.removePlaylistItem(index) }
+        ui.playlist.onTrash = { [weak self] request in self?.trashPlaylistSource(request) }
         ui.playlist.onMove = { [weak self] from, to in
             guard let self else { return }
             self.library.move(from: from, to: to)
@@ -251,11 +256,6 @@ extension PlayerController {
         let zoom = min(3, max(-1, value))
         engine.setString("video-zoom", value: String(zoom))
         ui.show("画面缩放  \(Int(pow(2, zoom) * 100))%")
-    }
-    func rotate() {
-        let rotation = (Int(number("video-rotate")) + 90) % 360
-        engine.setString("video-rotate", value: String(rotation))
-        ui.show("旋转  \(rotation)°")
     }
     func toggleSubtitles() {
         guard loaded else { return }

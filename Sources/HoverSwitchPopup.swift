@@ -1,9 +1,31 @@
 import AppKit
 
-/// A transient switch above the bookmark. Both tracking areas belong to the
-/// same view so moving across their shared edge never closes the pop-up.
-final class MarkerSwitchPopup: NSView {
-    let toggle = NSSwitch()
+// AppKit dims the track in a nonactivating panel, even while its parent
+// is active. Tint the track underneath the native switch and its thumb.
+private final class PopupSwitch: NSSwitch {
+    override var state: NSControl.StateValue { didSet { updateTint() } }
+    override var isEnabled: Bool { didSet { updateTint() } }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateTint()
+    }
+
+    private func updateTint() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = isEnabled && state == .on ? NSColor.systemBlue.cgColor : nil
+        }
+    }
+}
+
+/// The bookmark fits inside the player. A control by the window's top edge
+/// needs a nonactivating child panel so the same switch isn't clipped.
+final class HoverSwitchPopup: NSView {
+    let toggle: NSSwitch = PopupSwitch()
+    private let caption = NSTextField(labelWithString: "")
+    private let mask = CAShapeLayer()
+    private var below = false
+    private weak var panel: NSPanel?
     var canPresent: (() -> Bool)?
     var willPresent: (() -> Void)?
     private weak var anchor: NSButton?
@@ -18,9 +40,9 @@ final class MarkerSwitchPopup: NSView {
     // into that padding while keeping the entire button clickable.
     private let tipOverlap: CGFloat = 5
 
-    init(anchor: NSButton) {
+    init(anchor: NSButton, label: String, help: String, showLabel: Bool = false) {
         self.anchor = anchor
-        super.init(frame: NSRect(x: 0, y: 0, width: 74, height: 50))
+        super.init(frame: NSRect(x: 0, y: 0, width: showLabel ? 144 : 74, height: 50))
         isHidden = true
         wantsLayer = true
         material.frame = bounds
@@ -30,42 +52,78 @@ final class MarkerSwitchPopup: NSView {
         material.wantsLayer = true
         addSubview(material)
 
-        // The 44 pt switch has equal 15 pt margins. Two mirrored curves
-        // give the bottom of the keycap a soft point over the bookmark.
-        let path = Self.outline(in: material.bounds.insetBy(dx: 0.5, dy: 0.5))
-        let mask = CAShapeLayer()
-        mask.path = path
         mask.frame = material.bounds
         material.layer?.mask = mask
         rim.frame = material.bounds
-        rim.path = path
         rim.lineWidth = 1
         material.layer?.addSublayer(rim)
-        layer?.shadowPath = path
         layer?.shadowOpacity = 0.34
         layer?.shadowRadius = 5
         layer?.shadowOffset = CGSize(width: 0, height: -2)
         updateMaterial()
 
         toggle.controlSize = .small
-        toggle.frame = NSRect(x: bounds.midX - 22, y: 18, width: 44, height: 24)
-        toggle.setAccessibilityLabel("片段标记")
-        toggle.setAccessibilityHelp("关闭后停止添加标记，隐藏进度条上的彩点和区间线，保留已有片段")
+        toggle.wantsLayer = true
+        // Resolve the small control metrics before fitting the blue capsule.
+        toggle.layoutSubtreeIfNeeded()
+        toggle.sizeToFit()
+        toggle.layer?.cornerRadius = toggle.bounds.height / 2
+        toggle.setAccessibilityLabel(label)
+        toggle.setAccessibilityHelp(help)
+        caption.stringValue = label
+        caption.font = .systemFont(ofSize: 12, weight: .medium)
+        caption.alignment = .center
+        caption.isHidden = !showLabel
+        caption.setAccessibilityElement(false)
+        addSubview(caption)
         addSubview(toggle)
+        updateShape()
 
         let options: NSTrackingArea.Options = [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited]
         anchorArea = NSTrackingArea(rect: .zero, options: options, owner: self, userInfo: nil)
         anchor.addTrackingArea(anchorArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: options, owner: self, userInfo: nil))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInActiveApp, .inVisibleRect, .mouseEnteredAndExited],
+                                       owner: self, userInfo: nil))
     }
 
     required init?(coder: NSCoder) { nil }
     override var mouseDownCanMoveWindow: Bool { false }
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard convert(point, from: superview).y >= tipOverlap else { return nil }
+        if panel == nil, convert(point, from: superview).y < tipOverlap { return nil }
         return super.hitTest(point)
     }
     override func mouseDown(with event: NSEvent) {} // Padding must not seek or drag the bar.
+
+    func makeFloatingPanel() -> NSPanel {
+        let host = NSPanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel],
+                           backing: .buffered, defer: true)
+        host.becomesKeyOnlyIfNeeded = true
+        host.animationBehavior = .none
+        host.isOpaque = false
+        host.backgroundColor = .clear
+        host.hasShadow = true
+        host.isReleasedWhenClosed = false
+        host.collectionBehavior = [.transient, .ignoresCycle, .fullScreenAuxiliary]
+        host.contentView = self
+        panel = host
+        return host
+    }
+
+    private func updateShape() {
+        let path = Self.outline(in: bounds.insetBy(dx: 0.5, dy: 0.5))
+        var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: bounds.height)
+        let shape = below ? path.copy(using: &flip) : path
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        mask.path = shape
+        rim.path = shape
+        layer?.shadowPath = shape
+        CATransaction.commit()
+        let middle: CGFloat = below ? 20 : 30
+        let centerX = caption.isHidden ? bounds.midX : bounds.width - 34
+        toggle.setFrameOrigin(NSPoint(x: centerX - toggle.bounds.midX, y: middle - toggle.bounds.midY))
+        caption.frame = NSRect(x: 8, y: middle - 9, width: 78, height: 18)
+    }
 
     private static func outline(in r: CGRect) -> CGPath {
         let p = CGMutablePath()
@@ -114,7 +172,21 @@ final class MarkerSwitchPopup: NSView {
     }
 
     func place() {
-        guard let anchor, let superview else { return }
+        guard let anchor else { return }
+        if let panel, let parent = anchor.window {
+            let button = parent.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+            let screen = parent.screen?.visibleFrame ?? parent.frame
+            let underneath = button.maxY + bounds.height > screen.maxY
+            if below != underneath {
+                below = underneath
+                updateShape()
+            }
+            let x = max(screen.minX, min(button.midX - bounds.midX, screen.maxX - bounds.width))
+            // A separate window must never intercept a click on the button.
+            panel.setFrameOrigin(NSPoint(x: x, y: below ? button.minY - bounds.height : button.maxY))
+            return
+        }
+        guard let superview else { return }
         let button = anchor.convert(anchor.bounds, to: superview)
         setFrameOrigin(NSPoint(x: button.midX - bounds.midX, y: button.maxY - tipOverlap))
     }
@@ -126,25 +198,29 @@ final class MarkerSwitchPopup: NSView {
     func present() {
         delayed?.cancel()
         guard isHidden, let anchor, !anchor.isHiddenOrHasHiddenAncestor,
-              superview != nil, canPresent?() != false else { return }
+              (superview != nil || panel != nil), canPresent?() != false else { return }
         willPresent?()
         originalTip = anchor.toolTip
         anchor.toolTip = nil
         place()
         isHidden = false
+        if let panel, let parent = anchor.window, parent.isVisible {
+            parent.addChildWindow(panel, ordered: .above)
+            panel.orderFront(nil)
+        }
         guard let layer, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         // Grow out of the tip while keeping the hit target stationary.
         let pop = CAKeyframeAnimation(keyPath: "transform")
         pop.values = [CGFloat(0.76), 1.035, 1].map { scale in
             var t = CATransform3DMakeScale(scale, scale, 1)
             t.m41 = (0.5 - layer.anchorPoint.x) * bounds.width * (1 - scale)
-            t.m42 = -layer.anchorPoint.y * bounds.height * (1 - scale)
+            t.m42 = ((below ? 1 : 0) - layer.anchorPoint.y) * bounds.height * (1 - scale)
             return NSValue(caTransform3D: t)
         }
         pop.keyTimes = [0, 0.65, 1]
         pop.duration = 0.19
         pop.calculationMode = .cubic
-        layer.add(pop, forKey: "markerPop")
+        layer.add(pop, forKey: "switchPop")
     }
 
     func dismiss() {
@@ -154,7 +230,11 @@ final class MarkerSwitchPopup: NSView {
         overPopup = false
         guard !isHidden else { return }
         isHidden = true
-        layer?.removeAnimation(forKey: "markerPop")
+        if let panel {
+            panel.parent?.removeChildWindow(panel)
+            panel.orderOut(nil)
+        }
+        layer?.removeAnimation(forKey: "switchPop")
         if anchor?.toolTip == nil { anchor?.toolTip = originalTip }
         originalTip = nil
     }

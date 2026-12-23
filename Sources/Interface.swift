@@ -273,13 +273,14 @@ final class Controls: NSView {
     let seek = TransportSlider()
     let volume = TransportSlider()
     let speaker = ActionButton("speaker.wave.3.fill", "静音  M")
+    let rotate = ActionButton("rotate.right", "顺时针旋转 90°", size: 16)
     let autoNext = ActionButton("play.square.stack", "自动播放下一项", size: 16)
     let previous = ActionButton("backward.end.fill", "上一个  Page Up", size: 16)
     let play = ActionButton("play.fill", "播放  空格", size: 23)
     let next = ActionButton("forward.end.fill", "下一个  Page Down", size: 16)
     let repeatButton = ActionButton("repeat", "循环播放", size: 16)
     let marker = ActionButton("bookmark.fill", "添加标记  B，右键选择颜色", size: 16)
-    let markerPopup: MarkerSwitchPopup
+    let markerPopup: HoverSwitchPopup
     var markerSwitch: NSSwitch { markerPopup.toggle }
     var markerColor: MarkerColor = .red {
         didSet { updateMarkerColor() }
@@ -298,7 +299,8 @@ final class Controls: NSView {
     var onReposition: ((NSPoint?) -> Void)?
 
     override init(frame: NSRect) {
-        markerPopup = MarkerSwitchPopup(anchor: marker)
+        markerPopup = HoverSwitchPopup(anchor: marker, label: "片段标记",
+                                       help: "关闭后停止添加标记，隐藏进度条上的彩点和区间线，保留已有片段")
         super.init(frame: frame)
         addSubview(pane)
         elapsed.lineBreakMode = .byClipping
@@ -324,7 +326,7 @@ final class Controls: NSView {
         grip.setAccessibilityElement(false)
         pane.body.addSubview(grip)
         setAccessibilityHelp("拖动空白处或时间移动控制栏，双击恢复底部居中")
-        [elapsed, total, seek, volume, speaker, autoNext, previous, play, next, repeatButton,
+        [elapsed, total, seek, volume, speaker, rotate, autoNext, previous, play, next, repeatButton,
          marker, speed, captions, list, fullscreen, open]
             .forEach { pane.body.addSubview($0) }
     }
@@ -412,9 +414,10 @@ final class Controls: NSView {
         elapsed.frame = NSRect(x: 22, y: 47, width: ticks, height: 21)
         total.frame = NSRect(x: w - ticks - 22, y: 47, width: ticks, height: 21)
         seek.frame = NSRect(x: 21 + ticks, y: 48, width: max(0, w - 42 - ticks * 2), height: 24)
-        let narrow = w < 424
+        let narrow = w < 450
+        let buttonWidth: CGFloat = narrow ? 30 : 34
         func place(_ button: NSView, _ center: CGFloat, _ width: CGFloat? = nil) {
-            let width = width ?? (narrow ? 30 : 34)
+            let width = width ?? buttonWidth
             button.frame = NSRect(x: center - width/2, y: 10, width: width, height: 34)
         }
         defer {
@@ -427,26 +430,32 @@ final class Controls: NSView {
         captions.isHidden = w < 390
         if w < 390 {
             // Keep the marker beside the repeat button even on portrait videos.
-            let buttons = [speaker, autoNext, previous, play, next, repeatButton, marker, list, fullscreen]
-            let inset = min(26, w * 0.09)
+            let buttons = [speaker, rotate, autoNext, previous, play, next, repeatButton, marker, list, fullscreen]
+            let inset = min(26, w * 0.07)
             let step = (w - 2 * inset) / CGFloat(buttons.count - 1)
             for (index, button) in buttons.enumerated() {
                 place(button, round(inset + CGFloat(index) * step), min(34, floor(step)))
             }
             return
         }
-        let trailing = w - (narrow ? 29 : 31)
-        let spacing: CGFloat = narrow ? 32 : 35
-        let markerX = speed.isHidden ? trailing - 3 * spacing : w - 190
-        let delta: CGFloat = narrow ? 32 : (w < 560 ? 36 : 44)
-        let mid = min(round(w/2), markerX - min(delta, 36) - 2 * delta)
-        place(open, 32)
+        let trailing = w - (narrow ? 24 : 31)
+        let spacing: CGFloat = narrow ? 30 : 35
+        let markerX = speed.isHidden ? trailing - 3 * spacing : w - 186
         let audioX: CGFloat = open.isHidden ? 30 : 72
+        // Reserve the speaker and rotation slots plus a usable volume slider.
+        // The remaining span fits five gaps from auto-next through the marker.
+        let available = markerX - audioX - 2 * spacing - 32
+        let delta = min(narrow ? 32 : (w < 560 ? 36 : 44), floor(available / 5))
+        let mid = min(round(w/2), markerX - min(delta, 36) - 2 * delta)
+        let rotateX = mid - delta * 2 - spacing
+        place(open, 32)
         place(speaker, audioX)
-        volume.frame = NSRect(x: audioX + 17, y: 14, width: max(32, min(92, mid - 2 * delta - audioX - 39)), height: 26)
+        volume.frame = NSRect(x: audioX + buttonWidth / 2, y: 14,
+                              width: min(92, rotateX - audioX - buttonWidth), height: 26)
+        place(rotate, rotateX)
         place(autoNext, mid - delta * 2)
         place(previous, mid - delta)
-        place(play, mid, narrow ? 34 : 38)
+        place(play, mid, min(buttonWidth + 4, 2 * delta - buttonWidth))
         place(next, mid + delta)
         place(repeatButton, mid + delta * 2)
         place(marker, markerX)
@@ -463,7 +472,9 @@ final class Welcome: NSView {
     let hint = playerLabel("拖入视频、音频或文件夹", .systemFont(ofSize: 13), color: .secondaryLabelColor)
     let open = NSButton(title: "打开文件", target: nil, action: nil)
     let recent = ActionButton("clock.arrow.circlepath", "最近播放", size: 16)
+    let defaultPlayer = NSButton(title: "设置默认播放器…", target: nil, action: nil)
     var onOpen: (() -> Void)?
+    var onDefaultPlayer: (() -> Void)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -479,19 +490,30 @@ final class Welcome: NSView {
         open.toolTip = "打开文件或文件夹  ⌘O"
         open.target = self
         open.action = #selector(choose)
-        [mark, title, hint, open, recent].forEach { addSubview($0) }
+        defaultPlayer.isBordered = false
+        defaultPlayer.font = .systemFont(ofSize: 13)
+        defaultPlayer.contentTintColor = .linkColor
+        defaultPlayer.toolTip = "查看或更改视频和音频的默认打开方式  ⌥⌘,"
+        defaultPlayer.target = self
+        defaultPlayer.action = #selector(configureDefaultPlayer)
+        [mark, title, hint, open, recent, defaultPlayer].forEach { addSubview($0) }
     }
 
     required init?(coder: NSCoder) { fatalError() }
     @objc private func choose() { onOpen?() }
+    @objc private func configureDefaultPlayer() { onDefaultPlayer?() }
     override func layout() {
         super.layout()
-        let x = round(bounds.midX), y = round(bounds.midY)
-        mark.frame = NSRect(x: x-46, y: y+22, width: 92, height: 92)
+        let compact = bounds.height < 288
+        let logo: CGFloat = compact ? max(36, min(76, bounds.height - 173)) : 92
+        let x = round(bounds.midX), y = round(bounds.midY + (compact ? (105 - logo) / 2 : 15))
+        let buttonY = y - (compact ? 100 : 118)
+        mark.frame = NSRect(x: x - logo/2, y: y+22, width: logo, height: logo)
         title.frame = NSRect(x: 0, y: y-29, width: bounds.width, height: 40)
         hint.frame = NSRect(x: 0, y: y-54, width: bounds.width, height: 20)
-        open.frame = NSRect(x: x - (recent.isHidden ? 70 : 91), y: y-118, width: 140, height: 43)
-        recent.frame = NSRect(x: x+54, y: y-112, width: 32, height: 32)
+        open.frame = NSRect(x: x - (recent.isHidden ? 70 : 91), y: buttonY, width: 140, height: 43)
+        recent.frame = NSRect(x: x+54, y: buttonY+6, width: 32, height: 32)
+        defaultPlayer.frame = NSRect(x: x - 70, y: buttonY - (compact ? 27 : 33), width: 140, height: 26)
     }
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)

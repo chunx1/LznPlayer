@@ -28,8 +28,18 @@ testbin="$tmp/MotDropTests-$(uuidgen)"
 swiftc -module-name DropIntegration -whole-module-optimization -swift-version 5 -warnings-as-errors \
     -import-objc-header Engine/BridgingHeader.h "${sources[@]}" Tests/DropIntegration.swift Tests/PlaybackRegression.swift \
     Tests/VideoTabIntegration.swift Tests/TimelineGestureIntegration.swift Tests/PreviewIntegration.swift \
-    Tests/ControlBarIntegration.swift Tests/PlaybackIndicatorIntegration.swift \
-    Tests/PlaylistClickIntegration.swift Tests/PlaybackOrderIntegration.swift Tests/MarkerIntegration.swift \
+    Tests/ControlBarIntegration.swift Tests/VideoRotationIntegration.swift Tests/PlaybackIndicatorIntegration.swift \
+    Tests/PlaylistClickIntegration.swift Tests/PlaylistTrashIntegration.swift Tests/PlaybackOrderIntegration.swift Tests/MarkerIntegration.swift \
     "$tmp/View.o" "$tmp/Thumbnail.o" -framework AppKit -framework QuartzCore -framework OpenGL \
     "$frameworks/libmpv.2.dylib" -Xlinker -rpath -Xlinker "$frameworks" -o "$testbin"
+ffmpeg -nostdin -hide_banner -loglevel error -i "$tmp/files/主视频.mp4" -c copy "$tmp/files/仅观看.mkv"
 HOME="$tmp/home" CFFIXED_USER_HOME="$tmp/home" "$testbin" "$tmp/files" --start-paused
+cp "$tmp/files/主视频.mp4" "$tmp/files/退出保存.mp4"
+# The preceding suite changes playback preferences. Use a separate domain for quit.
+quitbin="$tmp/MotDropTests-$(uuidgen)"
+cp "$testbin" "$quitbin"
+mkdir "$tmp/quit-home"
+HOME="$tmp/quit-home" CFFIXED_USER_HOME="$tmp/quit-home" "$quitbin" "$tmp/files" --start-paused --rotate-and-quit
+angle=$(ffprobe -v error -select_streams v:0 -show_entries stream_side_data=rotation -of csv=p=0 "$tmp/files/退出保存.mp4" | sed '/^$/d')
+[[ "$angle" == -90 ]]
+echo "Quit and reopen passed: clockwise 90 degrees in original file"

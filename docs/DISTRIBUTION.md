@@ -1,14 +1,14 @@
-# LznPlayer 0.8.14 · 构建与分发 / Distribution
+# LznPlayer 0.8.23 · 构建与分发 / Distribution
 
-[下载安装包](https://github.com/chunx1/LznPlayer/releases/tag/v0.8.14) · [应用源码](https://github.com/chunx1/LznPlayer/archive/refs/tags/v0.8.14.tar.gz) · [第三方源码及重建脚本](https://github.com/chunx1/LznPlayer/releases/download/v0.8.14/LznPlayer-0.8.14-dependency-sources.tar.gz) · [SHA-256](https://github.com/chunx1/LznPlayer/releases/download/v0.8.14/SHA256SUMS.txt)
+[下载安装包](https://github.com/chunx1/LznPlayer/releases/tag/v0.8.23) · [应用源码](https://github.com/chunx1/LznPlayer/archive/refs/tags/v0.8.23.tar.gz) · [第三方源码及重建脚本](https://github.com/chunx1/LznPlayer/releases/download/v0.8.23/LznPlayer-0.8.23-dependency-sources.tar.gz) · [SHA-256](https://github.com/chunx1/LznPlayer/releases/download/v0.8.23/SHA256SUMS.txt)
 
-0.8.14 的公开版本为构建 25。最低系统版本为 macOS 14.0。通用版含 arm64 和 x86_64，两个专用版各只保留一种架构。三个版本均随包提供从源码编译的播放引擎，运行时不依赖 IINA、Homebrew 或外置 FFmpeg。
+0.8.23 的公开版本为构建 34。最低系统版本为 macOS 14.0。通用版含 arm64 和 x86_64，两个专用版各只保留一种架构。三个版本均随包提供从源码编译的播放引擎，运行时不依赖 IINA、Homebrew 或外置 FFmpeg。
 
 ## 许可与源码 / License and source
 
 LznPlayer © 2026 [chunx1](https://github.com/chunx1)。项目代码按 [GNU GPL 第 3 版](../LICENSE)（GPL-3.0-only）发布，不提供担保。随包的第三方组件保留各自版权和许可。请在「应用程序」里右键 LznPlayer，选择「显示包内容」，进入 `Contents/Resources` 查看 `LICENSE.txt` 和 `ThirdParty/`。
 
-The application is licensed under GPL-3.0-only, without warranty. The source for build 25 is split between the [application source](https://github.com/chunx1/LznPlayer/tree/v0.8.14) and the [corresponding dependency sources](https://github.com/chunx1/LznPlayer/releases/download/v0.8.14/LznPlayer-0.8.14-dependency-sources.tar.gz). The latter includes the upstream archives, source URLs, checksums, notices, patches, and build scripts for the libraries in all three installers. The application uses libraries from the FFmpeg project licensed under LGPL version 2.1 or later.
+The application is licensed under GPL-3.0-only, without warranty. The source for build 34 is split between the [application source](https://github.com/chunx1/LznPlayer/tree/v0.8.23) and the [corresponding dependency sources](https://github.com/chunx1/LznPlayer/releases/download/v0.8.23/LznPlayer-0.8.23-dependency-sources.tar.gz). The latter includes the upstream archives, source URLs, checksums, notices, patches, and build scripts for the libraries in all three installers. The application uses libraries from the FFmpeg project licensed under LGPL version 2.1 or later.
 
 | 组件 | 版本 | 用途与许可 |
 | --- | --- | --- |
@@ -42,19 +42,19 @@ grep 'Universal.dmg$' SHA256SUMS.txt | shasum -a 256 -c -
 Download both source archives into an empty directory with no spaces in its path. Use Xcode and Python 3.11 or later. The following builds both architectures and packages all three DMGs. You can change the libraries, rebuild and sign locally. Signatures, timestamps and disk image checksums may differ.
 
 ```sh
-tar -xzf LznPlayer-0.8.14.tar.gz
-tar -xzf LznPlayer-0.8.14-dependency-sources.tar.gz
-cd LznPlayer-0.8.14-dependency-sources
+tar -xzf LznPlayer-0.8.23.tar.gz
+tar -xzf LznPlayer-0.8.23-dependency-sources.tar.gz
+cd LznPlayer-0.8.23-dependency-sources
 bash rebuild.sh
 export IINA_FRAMEWORKS="$PWD/Frameworks"
 export LZN_LICENSES="$PWD/licenses"
-cd ../LznPlayer-0.8.14
+cd ../LznPlayer-0.8.23
 python3 -m venv build/dmg-tools
 build/dmg-tools/bin/python -m pip install -r Tools/dmg-requirements.txt
 LZN_RELEASE=1 ./Tools/package-test.sh --all
 ```
 
-`IINA_FRAMEWORKS` 是沿用的变量名，这里指向刚构建的运行库。脚本会检查每个 DMG，挂载后逐文件比较应用，核对签名、最低部署版本、运行库和许可文件。安装包位于 `build/release/0.8.14-25/`。在有图形会话的 Mac 上另装 ffmpeg 作为测试工具后，可运行 `./Tests/check.sh`。
+`IINA_FRAMEWORKS` 是沿用的变量名，这里指向刚构建的运行库。脚本会检查每个 DMG，挂载后逐文件比较应用，核对签名、最低部署版本、运行库和许可文件。安装包位于 `build/release/0.8.23-34/`。在有图形会话的 Mac 上另装 ffmpeg 作为测试工具后，可运行 `./Tests/check.sh`。
 
 ## 测试范围 / Test coverage
 

@@ -35,6 +35,7 @@ extension DropIntegration {
             precondition(toggle.isEnabled && (toggle.state == .on) != enabled)
             toggle.performClick(nil)
             precondition(!popup.isHidden && (toggle.state == .on) == enabled)
+            precondition(popup.drawsBlueTrack == enabled)
             popup.dismiss()
             precondition(player.markingEnabled == enabled && panel.markingEnabled == enabled)
             precondition(player.markerStore.timeline == before && marker.isEnabled == enabled)

@@ -238,7 +238,7 @@ extension PlayerController: NSMenuDelegate {
             fullscreen()
             sub(.zoom, enabled: loaded)
             sub(.ratio, enabled: loaded)
-            command(.rotate, "顺时针旋转 90°", enabled: loaded)
+            command(.rotate, "顺时针旋转 90°", enabled: loaded && !ui.audioOnly)
             divider()
             add("启用片段标记", check: markingEnabled) { $0.setMarkingEnabled(!$0.markingEnabled) }
             command(.markClip, markerStore.timeline.pending == nil ? "标记起点" : "标记结束", icon: "bookmark.fill",
@@ -318,6 +318,7 @@ extension PlayerController: NSMenuDelegate {
             add("切换全屏", "f", [.control,.command]) { $0.toggleFullScreen() }
         case .playlistSettings:
             add("进阶设置…", icon: "slider.horizontal.3") { $0.showAdvanced() }
+            add("默认播放器…", icon: "play.square.stack") { $0.showAdvanced("associations") }
             divider()
             add("调节缩略图大小", check: ui.playlist.showsSizeControls) { $0.ui.playlist.toggleSizeControls() }
         case .preferences:
@@ -341,6 +342,7 @@ extension PlayerController: NSMenuDelegate {
             divider()
             pref("自动载入同目录媒体", "siblings")
             pref("仅载入相似剧集", "similarOnly", enabled: defaults.bool(forKey: "siblings"))
+            result.items.last?.toolTip = "根据文件名中的剧名和集数匹配。没有集数的素材可在播放列表右键选择「添加当前目录的所有视频」。"
             autoNextItem()
             pref("记录最近播放和进度", "remember")
             pref("再次打开时续播", "resume", enabled: defaults.bool(forKey: "remember"))

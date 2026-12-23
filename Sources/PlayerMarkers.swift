@@ -208,12 +208,14 @@ extension PlayerController {
 
     private func startExport(_ points: [ClipMarker], from source: URL, to directory: URL) {
         markers.exporting(0, message: "正在准备 \(points.count) 个片段")
+        markerExportSource = source
         markerExport = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
                 self.markerExport = nil
+                self.markerExportSource = nil
                 self.markers.exporting(nil)
-                if self.markerTerminationPending { NSApp.reply(toApplicationShouldTerminate: true) }
+                self.finishTerminationIfReady()
             }
             var saved = 0, untagged = 0
             do {

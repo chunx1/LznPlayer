@@ -69,7 +69,7 @@ extension PlayerController {
             AdvancedSection("window", "窗口", "macwindow", [
                 AdvancedGroup("画面比例", [
                     .init("window.fitVideo", "打开视频时适应画面比例", .toggle(true),
-                          "切换视频、旋转或裁剪时，窗口随画面自动调整。"),
+                          "切换视频、旋转或裁剪时，固定窗口左上角，向右、向下等比调整。"),
                     .init("window.lockAspect", "缩放时锁定画面比例", .toggle(true),
                           "拖动窗口边缘或角落时保持视频比例，播放列表宽度单独计算。")
                 ]),

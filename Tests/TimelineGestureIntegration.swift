@@ -1,6 +1,61 @@
 import AppKit
 
+/// Feed raw AppKit deltas directly to the hidden player's event handler.
+private final class ScrollSample: NSEvent {
+    var delta = NSPoint.zero
+    var inverted = false
+    var precise = true
+    override var type: NSEvent.EventType { .scrollWheel }
+    override var phase: NSEvent.Phase { .began }
+    override var momentumPhase: NSEvent.Phase { [] }
+    override var timestamp: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    override var scrollingDeltaX: CGFloat { delta.x }
+    override var scrollingDeltaY: CGFloat { delta.y }
+    override var hasPreciseScrollingDeltas: Bool { precise }
+    override var isDirectionInvertedFromDevice: Bool { inverted }
+}
+
 extension DropIntegration {
+    @MainActor private static func checkScrollDirections(_ player: PlayerController) {
+        let event = ScrollSample()
+        let volume = player.volume, start = player.time
+        player.defaults.register(defaults: ["volumeStep": 5.0, "seekStep": 5])
+        defer { player.defaults.removeObject(forKey: "naturalWheel") }
+        func scroll(x: CGFloat = 0, y: CGFloat = 0) {
+            event.delta = NSPoint(x: x, y: y)
+            player.ui.scrollWheel(with: event)
+        }
+        for inverted in [false, true] {
+            event.inverted = inverted
+            // With natural scrolling on, AppKit reports up and left as negative.
+            let up: CGFloat = inverted ? -10 : 10
+            let left: CGFloat = inverted ? -24 : 24
+            for followWheel in [false, true] {
+                player.defaults.set(followWheel, forKey: "naturalWheel")
+                event.precise = true
+                scroll(y: up)
+                precondition(player.volume == volume + 2 && player.time == start)
+                scroll(y: -up)
+                precondition(player.volume == volume)
+                scroll(x: left)
+                precondition(player.time == start - 1 && player.volume == volume)
+                scroll(x: -left)
+                precondition(player.time == start)
+
+                event.precise = false
+                let sign: Double = inverted && followWheel ? -1 : 1
+                scroll(y: up)
+                precondition(player.volume == volume + sign * 5)
+                scroll(y: -up)
+                scroll(x: left)
+                precondition(player.time == start - sign * 5)
+                scroll(x: -left)
+                precondition(player.time == start && player.volume == volume && player.paused)
+            }
+        }
+        print("Scroll directions passed: up/down volume, left/right seek, natural scrolling and wheel preference")
+    }
+
     /// Exercise the real slider callbacks and mpv in the hidden test window.
     @MainActor static func checkTimelineGestures(_ player: PlayerController, _ media: URL) {
         let slider = player.bar.seek, preview = player.ui.preview, engine = player.engine
@@ -31,6 +86,8 @@ extension DropIntegration {
         }
         player.pause(true)
         player.seek(to: 42)
+        settled(42)
+        checkScrollDirections(player)
         settled(42)
         player.ui.layoutSubtreeIfNeeded()
         precondition(slider.mediaFPS == 60)

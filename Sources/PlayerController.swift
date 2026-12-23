@@ -10,7 +10,10 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
     let library = MediaLibrary()
     let markerStore = MarkerStore()
     var markerExport: Task<Void, Never>?
-    var markerTerminationPending = false
+    var markerExportSource: URL?
+    var terminationPending = false
+    var videoRotation: VideoRotation?
+    var rotationSaves: Set<URL> = []
     var chooseMarkerFolder: (URL, String, NSWindow, @escaping (URL?) -> Void) -> Void = { directory, message, window, reply in
         let panel = NSOpenPanel()
         panel.title = "导出标记片段"
@@ -187,9 +190,10 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let markerExport else { return .terminateNow }
-        markerTerminationPending = true
-        markerExport.cancel()
+        finishVideoRotation()
+        guard markerExport != nil || !rotationSaves.isEmpty else { return .terminateNow }
+        terminationPending = true
+        markerExport?.cancel()
         return .terminateLater
     }
 
@@ -245,11 +249,14 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
     func windowDidBecomeKey(_ notification: Notification) { reveal() }
     func windowDidResignKey(_ notification: Notification) {
         ui.playlist.endPreview()
+        ui.playlist.trashPopup.dismiss()
         bar.markerPopup.dismiss()
         bar.endRepositioning()
         bar.seek.resetHover()
     }
     func windowWillClose(_ notification: Notification) {
+        ui.playlist.trashPopup.dismiss()
+        finishVideoRotation()
         saveVideoFrame()
         NSApp.windows.first { $0.windowController is PreferencesController }?.close()
         advanced?.close()
@@ -308,7 +315,7 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
     // Reserve two text lines plus the player's normal bottom margin.
     func placeSubtitles() {
         guard loaded, !ui.audioOnly else { return }
-        let h = max(1, ui.bounds.height)
+        let h = max(1, ui.playbackBounds.height)
         let frame = miniState == nil ? bar.frame : ui.mini.frame
         let preferred = defaults.integer(forKey: "subtitle.offset")
         let twoLines = (2 * defaults.double(forKey: "subtitle.size") + 22) / 720
@@ -397,6 +404,32 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
     func invalidateFileScans() {
         scanGeneration = UUID()
         replacementPending = false
+    }
+
+    func addFolderVideos(for file: URL) {
+        guard ready, file.isFileURL, library.items.contains(file) else { return }
+        let request = scanGeneration
+        let directory = file.deletingLastPathComponent()
+        fileScans.async { [weak self] in
+            let result = Result { try MediaLibrary.videos(in: directory) }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.isQuitting, self.scanGeneration == request,
+                      self.library.items.contains(file) else { return }
+                guard case .success(let videos) = result else {
+                    self.ui.show("无法读取目录，请检查磁盘连接和访问权限", seconds: 3)
+                    return
+                }
+                guard !videos.isEmpty else { self.ui.show("当前目录没有可添加的视频"); return }
+                let before = self.library.items.count
+                self.library.append(videos, selectFirst: false)
+                let count = self.library.items.count - before
+                guard count > 0 else { self.ui.show("该目录的视频已全部在播放列表中"); return }
+                self.ui.playlist.endSearch()
+                self.ui.playlist.refresh(self.library)
+                self.refreshAdvanced()
+                self.ui.show("已添加 \(count) 个视频到播放列表")
+            }
+        }
     }
 
     func open(_ urls: [URL], adding: Bool = false) {
@@ -489,8 +522,10 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
 
     func loadCurrent(subtitles: [URL] = [], previewFraction: Double? = nil, undoPaused: Bool? = nil,
                      restoringTab restore: Bool = false) {
+        guard !terminationPending else { return }
         guard let url = library.current else { stop(); return }
         savePosition()
+        finishVideoRotation()
         cancelBurst()
         resetSeeking()
         bar.seek.cancelTracking()
@@ -510,7 +545,6 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         updateTime()
         paused = restore || (pendingPreviewSeek?.paused ?? startPaused)
         refreshTabs()
-        ui.filenameText.stringValue = url.lastPathComponent
         ui.audioOnly = false
         ui.playingFile = true
         subtitleInset = nil
@@ -519,6 +553,16 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         ui.playlist.refresh(library)
         updatePlayIcon()
         reveal()
+        if rotationSaves.contains(url) {
+            engine.command(["stop"])
+            ui.show("正在保存旋转…")
+            return
+        }
+        startLoadingVideo(url)
+    }
+
+    func startLoadingVideo(_ url: URL) {
+        videoRotation = VideoRotation(file: url)
         // A new file must not start playing from zero while a requested
         // thumbnail position is waiting for its duration to become available.
         engine.setString("pause", value: paused || pendingPreviewSeek != nil ? "yes" : "no")
@@ -557,6 +601,7 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
     func stop() {
         if miniState != nil { toggleMiniPlayer() }
         savePosition()
+        finishVideoRotation()
         snapshotTab()
         resetSeeking()
         bar.seek.cancelTracking()
@@ -595,7 +640,7 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
         ui.show("无法播放「\(file)」", seconds: 4)
     }
     func event(_ event: String, _ message: String?) {
-        guard let active, !isQuitting else { return }
+        guard let active, !isQuitting, !terminationPending, !rotationSaves.contains(active) else { return }
         switch event {
         case "file-loaded":
             guard engine.getString("path") == active.path else { return }
@@ -605,6 +650,7 @@ final class PlayerController: NSObject, NSApplicationDelegate, NSWindowDelegate 
             duration = number("duration")
             ended = false
             ui.audioOnly = number("vid") <= 0
+            updateRotationButton()
             loadMarkers()
             if ui.audioOnly && miniState != nil { toggleMiniPlayer() }
             let remember = defaults.bool(forKey: "remember")

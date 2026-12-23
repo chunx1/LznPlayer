@@ -43,7 +43,6 @@ extension PlayerController {
             MotFrameReader.discardCachedFrames()
             shuffle = ShuffleQueue()
             stop()
-            ui.filenameText.stringValue = ""
             ui.song.stringValue = ""
             time = 0
             duration = 0

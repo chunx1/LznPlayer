@@ -1,5 +1,43 @@
 import AppKit
 
+/// Secondary clicks change mode without triggering the primary action.
+final class PlaylistTrashButton: NSButton {
+    var onToggle: (() -> Void)?
+    var sourceFile: URL?
+    private(set) var press: (file: URL, trashesSource: Bool, request: PlaylistTrashRequest?)?
+    private(set) var trashesSource = false {
+        didSet {
+            image = NSImage(systemSymbolName: trashesSource ? "trash.fill" : "trash", accessibilityDescription: nil)
+            // An accessory-bar bezel may draw a monochrome template even with a red tint.
+            let regular = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+            symbolConfiguration = trashesSource ? regular.applying(.init(paletteColors: [.systemRed])) : regular
+            contentTintColor = trashesSource ? .systemRed : nil
+            onToggle?()
+        }
+    }
+
+    func resetMode() {
+        if trashesSource { trashesSource = false }
+    }
+
+    @objc func changeMode(_ sender: NSSwitch) {
+        trashesSource = sender.state == .on
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        if event.clickCount < 2 && (isEnabled || trashesSource) { trashesSource.toggle() }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
+        // A double-click must not remove the file that replaces the first one.
+        guard event.clickCount < 2, let sourceFile else { return }
+        press = (sourceFile, trashesSource, trashesSource ? PlaylistTrashRequest(sourceFile) : nil)
+        defer { press = nil }
+        super.mouseDown(with: event)
+    }
+}
+
 /// Selecting a row never changes the playback cursor in the shared library.
 final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
     var onPlay: ((Int) -> Void)?
@@ -7,7 +45,9 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
     var onRevealFile: ((URL) -> Void)?
     var onSeek: ((URL, Double) -> Void)?
     var onRemove: ((Int) -> Void)?
+    var onTrash: ((PlaylistTrashRequest?) -> Void)?
     var onAdd: (() -> Void)?
+    var onAddFolderVideos: ((URL) -> Void)?
     var onClose: (() -> Void)?
     var onMove: ((Int, Int) -> Void)?
     var onClearHistory: (() -> Void)?
@@ -16,6 +56,9 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
     private(set) weak var library: MediaLibrary?
     private let search = NSSearchField()
     private let searchButton = NSButton()
+    let trashButton = PlaylistTrashButton(frame: .zero)
+    let trashPopup: HoverSwitchPopup
+    private let trashPanel: NSPanel
     private var visibleIndices: [Int] = []
     private var playedPaths = Set<String>()
     private static let dragType = NSPasteboard.PasteboardType("app.motplayer.local-playlist-row")
@@ -54,6 +97,9 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
     override var isFlipped: Bool { true }
 
     override init(frame: NSRect) {
+        trashPopup = HoverSwitchPopup(anchor: trashButton, label: "移到废纸篓",
+                                     help: "开启后点击红色垃圾桶会直接把源文件移到废纸篓。关闭后只从播放列表移除。", showLabel: true)
+        trashPanel = trashPopup.makeFloatingPanel()
         super.init(frame: frame)
         for tab in [listTab, markerTab] {
             tab.isBordered = false
@@ -69,6 +115,15 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         indicator.fillColor = .controlAccentColor
         markers.isHidden = true
         configure(searchButton, symbol: "magnifyingglass", title: "搜索播放列表", action: #selector(toggleSearch))
+        configure(trashButton, symbol: "trash", title: "从列表移除", action: #selector(removeSelection))
+        trashButton.onToggle = { [weak self] in self?.updateTrashButton() }
+        trashPopup.toggle.target = trashButton
+        trashPopup.toggle.action = #selector(PlaylistTrashButton.changeMode(_:))
+        trashPopup.canPresent = { [weak self] in
+            guard let self else { return false }
+            return self.isOpen && !self.showingMarkers && self.window?.attachedSheet == nil
+                && (self.trashButton.isEnabled || self.trashButton.trashesSource)
+        }
         searchButton.isHidden = true
         search.placeholderString = "搜索文件名"
         search.delegate = self
@@ -130,7 +185,7 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         emptyButton.action = #selector(emptyAction)
         emptyButton.isBordered = false
         emptyButton.contentTintColor = .systemBlue
-        [listTab, markerTab, search, searchButton, addButton, closeButton, divider, scroll, emptyLabel, emptyButton,
+        [listTab, markerTab, search, searchButton, trashButton, addButton, closeButton, divider, scroll, emptyLabel, emptyButton,
          sizeDivider, settingsButton, smaller, sizeSlider, larger, indicator, markers].forEach(addSubview)
         updateTabStyle()
         NotificationCenter.default.addObserver(self, selector: #selector(scrolled),
@@ -157,11 +212,11 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         let width = bounds.width
         let compact = width < 282
         let left: CGFloat = compact ? 9 : 14
-        let slot: CGFloat = compact ? 27 : 34
+        let slot: CGFloat = compact ? 27 : 32
         let closeX = width - (compact ? 34 : 42)
-        let start = closeX - 2 * slot
+        let start = closeX - (showingMarkers ? 2 : 3) * slot
         let area = max(0, start - left - 2)
-        let listWidth = min(area, compact ? 81 : 96)
+        let listWidth = min(floor(area * 0.6), compact ? 81 : 96)
         let markWidth = min(76, max(0, area - listWidth))
         let fontSize: CGFloat = compact ? 12 : 13.5
         for (button, label, n, x, w) in [(listTab,"播放列表",items.count,left,listWidth),
@@ -180,6 +235,8 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         indicator.frame = NSRect(x: tab.frame.minX + 6, y: 58, width: max(0, tab.frame.width - 12), height: 2)
         search.frame = NSRect(x: 13, y: 66, width: max(0, width - 26), height: 26)
         searchButton.frame = NSRect(x: start, y: 21, width: 27, height: 28)
+        trashButton.frame = NSRect(x: closeX - 2 * slot, y: 21, width: 27, height: 28)
+        if !trashPopup.isHidden { trashPopup.place() }
         addButton.frame = NSRect(x: closeX - slot, y: 21, width: 27, height: 28)
         closeButton.frame = NSRect(x: closeX, y: 21, width: 27, height: 28)
         markers.frame = NSRect(x: 0, y: 61, width: width, height: max(0, bounds.height-61))
@@ -219,6 +276,8 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
 
     private func updateTabStyle() {
         markers.isHidden = !showingMarkers
+        trashButton.isHidden = showingMarkers
+        if showingMarkers { resetTrashMode() }
         listTab.setAccessibilitySelected(!showingMarkers)
         markerTab.setAccessibilitySelected(showingMarkers)
         for control in [settingsButton, sizeDivider] { control.isHidden = showingMarkers }
@@ -253,6 +312,8 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
 
     private func updateListVisibility() {
         searchButton.isHidden = !showingMarkers && search.isHidden && (library?.items.isEmpty ?? true)
+        if library?.items.isEmpty != false { resetTrashMode() }
+        updateTrashButton()
         scroll.isHidden = showingMarkers || items.isEmpty
         emptyLabel.isHidden = showingMarkers || !items.isEmpty
         emptyButton.isHidden = emptyLabel.isHidden
@@ -383,6 +444,7 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
 
     func setOpen(_ value: Bool) {
         isOpen = value
+        if !value { resetTrashMode() }
         markers.setVisible(showingMarkers && value)
         if value && !showingMarkers {
             revealCurrent = true
@@ -400,6 +462,12 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
     override func scrollWheel(with event: NSEvent) {}
     @objc private func scrolled() { endPreview() }
     func endPreview() { scrubber.end() }
+
+    func refreshRotatedFile(_ file: URL) {
+        guard isOpen, !showingMarkers, items.contains(file) else { return }
+        posters.cancelRequests()
+        reloadRows()
+    }
 
     func discardQueuePreviews() {
         endSearch()
@@ -419,11 +487,51 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
             table.deselectAll(nil)
         }
         selectedFile = file
+        updateTrashButton()
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         let row = table.selectedRow
         selectedFile = items.indices.contains(row) ? items[row] : nil
+        updateTrashButton()
+    }
+
+    // A filtered-out selection must never redirect a click to another file.
+    private var removalRow: Int? {
+        if let selectedFile {
+            let row = table.selectedRow
+            return items.indices.contains(row) && items[row] == selectedFile ? row : nil
+        }
+        return currentIndex
+    }
+
+    private func resetTrashMode() {
+        trashPopup.dismiss()
+        trashButton.resetMode()
+    }
+
+    private func updateTrashButton() {
+        let action = trashButton.trashesSource ? "将源文件移到废纸篓" : "从列表移除"
+        let file = removalRow.map { items[$0] }
+        trashButton.sourceFile = file
+        trashButton.isEnabled = !showingMarkers && file != nil
+        trashPopup.toggle.state = trashButton.trashesSource ? .on : .off
+        trashButton.toolTip = nil
+        trashButton.setAccessibilityLabel(action)
+        trashButton.setAccessibilityHelp((file?.lastPathComponent ?? "请先选择文件") + "，悬停或右键可切换移除方式")
+    }
+
+    @objc private func removeSelection() {
+        guard !showingMarkers, let row = removalRow else { return }
+        let press = trashButton.press
+        if let press, press.file != items[row] || press.trashesSource != trashButton.trashesSource { return }
+        if trashButton.trashesSource {
+            // Keyboard and accessibility actions have no preceding mouse-down.
+            if let press { onTrash?(press.request) }
+            else { onTrash?(PlaylistTrashRequest(items[row])) }
+        } else {
+            onRemove?(visibleIndices[row])
+        }
     }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
@@ -510,16 +618,19 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
     }
 
     private func makeMenu(for row: Int) -> NSMenu {
+        trashPopup.dismiss()
         endPreview()
         let menu = NSMenu()
         menu.autoenablesItems = false
         let file = items.indices.contains(row) ? items[row] : nil
-        func add(_ title: String, _ symbol: String, _ action: Selector, enabled: Bool = true) {
+        @discardableResult
+        func add(_ title: String, _ symbol: String, _ action: Selector, enabled: Bool = true) -> NSMenuItem {
             let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
             item.target = self
             item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             item.isEnabled = enabled
             item.representedObject = file
+            return item
         }
         if let file {
             add("播放", "play.fill", #selector(playItem))
@@ -535,8 +646,18 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
             add("下移", "arrow.down", #selector(moveItemDown), enabled: row + 1 < items.count)
             menu.addItem(.separator())
             add("从列表移除", "minus.circle", #selector(removeItem))
+            let request = PlaylistTrashRequest(file)
+            add("将源文件移到废纸篓", "trash", #selector(trashItem),
+                enabled: request != nil).representedObject = request
             menu.addItem(.separator())
         }
+        // Capture the source when the menu opens, even if playback advances.
+        let source = file ?? library?.current ?? folderSourceWithoutPlayback
+        let videos = add("添加当前目录的所有视频", "folder.badge.plus", #selector(addFolderVideos),
+                         enabled: source != nil)
+        videos.representedObject = source
+        videos.toolTip = source.map { "将「\($0.deletingLastPathComponent().path)」中的视频追加到列表末尾，跳过已有项目和子目录。" }
+            ?? "请先选择一个列表项目。"
         add("搜索播放列表", "magnifyingglass", #selector(searchList))
         let sort = menu.addItem(withTitle: "列表排序", action: nil, keyEquivalent: "")
         sort.image = NSImage(systemSymbolName: "arrow.up.arrow.down", accessibilityDescription: nil)
@@ -554,6 +675,20 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
         menu.addItem(.separator())
         add("清除播放记忆…", "trash", #selector(clearHistory))
         return menu
+    }
+
+    private var folderSourceWithoutPlayback: URL? {
+        let row = table.selectedRow
+        if items.indices.contains(row) { return items[row] }
+        // A pending queue may have a single unambiguous folder before playback starts.
+        guard let first = items.first else { return nil }
+        let folder = first.deletingLastPathComponent()
+        return items.dropFirst().allSatisfy { $0.deletingLastPathComponent() == folder } ? first : nil
+    }
+
+    @objc private func addFolderVideos(_ sender: NSMenuItem) {
+        guard let file = sender.representedObject as? URL else { return }
+        onAddFolderVideos?(file)
     }
 
     @objc private func clearHistory() { onClearHistory?() }
@@ -601,6 +736,12 @@ final class PlaylistPanel: NSView, NSTableViewDataSource, NSTableViewDelegate, N
 
     @objc private func removeItem(_ sender: NSMenuItem) {
         if let row = index(of: sender) { onRemove?(visibleIndices[row]) }
+    }
+
+    @objc private func trashItem(_ sender: NSMenuItem) {
+        guard let request = sender.representedObject as? PlaylistTrashRequest,
+              items.contains(request.file) else { return }
+        onTrash?(request)
     }
 
     private final class PlaylistRowView: NSTableRowView {

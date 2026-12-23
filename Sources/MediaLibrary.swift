@@ -81,11 +81,10 @@ final class MediaLibrary {
         }.map(\.file)
     }
 
-    private static func children(of directory: URL) -> [URL] {
-        let entries = try? FileManager.default.contentsOfDirectory(
+    private static func children(of directory: URL) throws -> [URL] {
+        try FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: Array(fileKeys), options: .skipsHiddenFiles
         )
-        return sorted(entries ?? [])
     }
 
     /// Preserve drop order, walking each folder in Finder order. Never descend
@@ -99,7 +98,9 @@ final class MediaLibrary {
             let file = url.standardizedFileURL
             guard visited.insert(file).inserted else { return }
             if values.isDirectory == true {
-                if values.isPackage != true { children(of: file).forEach(visit) }
+                if values.isPackage != true, let entries = try? children(of: file) {
+                    sorted(entries).forEach(visit)
+                }
             } else if values.isRegularFile == true && isMedia(file) {
                 result.append(file)
             }
@@ -108,18 +109,26 @@ final class MediaLibrary {
         return result
     }
 
-    /// Adjacent episodes and songs should not include media in subdirectories
-    /// or switch between video and audio.
-    static func siblings(of url: URL) -> [URL] {
-        guard isMedia(url) else { return [] }
-        let extensions = videoExtensions.contains(url.pathExtension.lowercased())
-            ? videoExtensions : audioExtensions
-        return children(of: url.deletingLastPathComponent()).compactMap { file in
+    private static func mediaFiles(in directory: URL, extensions: Set<String>) throws -> [URL] {
+        let entries = try children(of: directory)
+        return sorted(entries.compactMap { file in
             guard extensions.contains(file.pathExtension.lowercased()),
                   let values = try? file.resourceValues(forKeys: fileKeys),
                   values.isRegularFile == true, values.isSymbolicLink != true else { return nil }
             return file.standardizedFileURL
-        }
+        })
+    }
+
+    /// Manual queue additions always use video types, even from an audio row.
+    static func videos(in directory: URL) throws -> [URL] {
+        try mediaFiles(in: directory, extensions: videoExtensions)
+    }
+
+    /// Automatic episode and song discovery stays within the same media kind.
+    static func siblings(of url: URL) -> [URL] {
+        guard isMedia(url) else { return [] }
+        let extensions = isVideo(url) ? videoExtensions : audioExtensions
+        return (try? mediaFiles(in: url.deletingLastPathComponent(), extensions: extensions)) ?? []
     }
 
     /// Use an explicit episode marker first, then accept short numbers at a
@@ -447,6 +456,13 @@ final class MediaLibrary {
     var recent: [URL] {
         guard historyEnabled && !cleared else { return [] }
         return recentPaths.map { URL(fileURLWithPath: $0, isDirectory: false) }
+    }
+
+    func removeFromRecent(_ url: URL) {
+        guard canRemember else { return }
+        let path = url.standardizedFileURL.path
+        let paths = recentPaths
+        if paths.contains(path) { defaults.set(paths.filter { $0 != path }, forKey: recentKey) }
     }
 
     func remember(_ url: URL) {

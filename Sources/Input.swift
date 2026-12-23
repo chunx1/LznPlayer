@@ -17,7 +17,10 @@ extension PlayerController {
             ? (precise ? .horizontalTrackpad : .horizontalWheel) : (precise ? .trackpad : .wheel)
         let action = bindings.scroll(input)
         var delta = scrollingHorizontally ? -horizontal : vertical
-        if !precise && event.isDirectionInvertedFromDevice && !defaults.bool(forKey: "naturalWheel") {
+        // Playback follows the fingers (up and right increase). Only a mouse
+        // wheel can opt in to the system's content-scrolling direction.
+        let followSystem = !precise && defaults.bool(forKey: "naturalWheel")
+        if event.isDirectionInvertedFromDevice && !followSystem {
             delta = -delta
         }
         guard delta != 0 else { return }
@@ -59,7 +62,8 @@ extension PlayerController {
 
     func handleKey(_ event: NSEvent) -> Bool {
         if event.keyCode == 53 {
-            if !bar.markerPopup.isHidden { bar.markerPopup.dismiss() }
+            if !ui.playlist.trashPopup.isHidden { ui.playlist.trashPopup.dismiss() }
+            else if !bar.markerPopup.isHidden { bar.markerPopup.dismiss() }
             else if miniState != nil { toggleMiniPlayer() }
             else if !ui.sidebar.isHidden { togglePlaylist() }
             else if !ui.info.isHidden { toggleInfo() }
@@ -169,6 +173,7 @@ extension PlayerController {
         ui.tabBar.setDuplicateHint(hint("在新标签页中打开当前视频", .duplicateTab))
         updateMarkerButton()
         bar.list.setIcon("list.bullet", hint("播放列表", .playlist))
+        updateRotationButton()
         bar.previous.setIcon("backward.end.fill", hint("上一个", .previous))
         bar.next.setIcon("forward.end.fill", hint("下一个", .next))
         bar.open.setIcon("folder", hint("打开文件", .open))

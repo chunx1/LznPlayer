@@ -83,9 +83,16 @@ final class PlayerSurface: NSView {
     private let sideBorder = NSBox()
     var sidebarWidth: CGFloat { sidebar.isHidden ? 0 : PlaylistGeometry.sidebarWidth(in: bounds.width) }
     var videoBounds: NSRect { NSRect(x: 0, y: 0, width: bounds.width - sidebarWidth, height: bounds.height) }
-    let filename = GlassPane(radius: 16)
-    let filenameText = playerLabel("", .systemFont(ofSize: 13, weight: .medium))
     let tabBar = VideoTabBar(frame: .zero)
+    // Keep the outer area stable for window sizing, controls and hit testing.
+    // AppKit's origin is at the bottom, so only the top edge moves.
+    var playbackBounds: NSRect {
+        var rect = videoBounds
+        if playingFile && !audioOnly && !miniMode && !tabBar.isHidden {
+            rect.size.height = max(0, rect.height - VideoTabBar.barHeight)
+        }
+        return rect
+    }
     let toast = GlassPane(radius: 17)
     let toastText = playerLabel("", .systemFont(ofSize: 14, weight: .medium))
     let preview = TimelinePreview(frame: .zero)
@@ -124,19 +131,23 @@ final class PlayerSurface: NSView {
         sidebar.addSubview(playlist)
         sideBorder.boxType = .separator
         sidebar.addSubview(sideBorder)
-        filename.body.addSubview(filenameText)
         toast.body.addSubview(toastText)
         info.body.addSubview(details)
         controls.onReposition = { [weak self] origin in self?.moveControls(to: origin) }
         controls.markerPopup.willPresent = { [weak self] in
+            self?.playlist.trashPopup.dismiss()
             self?.controls.seek.resetHover()
             self?.hidePreview()
+        }
+        playlist.trashPopup.willPresent = { [weak self] in
+            self?.controls.markerPopup.dismiss()
+            self?.playlist.endPreview()
         }
         details.rowCountChanged = { [weak self] in self?.needsLayout = true }
         music.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: nil)
         music.contentTintColor = .systemBlue
         music.imageScaling = .scaleProportionallyUpOrDown
-        [engine, backdrop, welcome, music, song, filename, info, controls, mini, playbackIndicator,
+        [engine, backdrop, welcome, music, song, info, controls, mini, playbackIndicator,
          preview, toast, controls.markerPopup, tabBar, sidebar, dropOverlay].forEach { addSubview($0) }
         [toast, preview, info, tabBar, sidebar].forEach { $0.isHidden = true }
         registerForDraggedTypes([.fileURL])
@@ -151,7 +162,6 @@ final class PlayerSurface: NSView {
     func displayControls(_ visible: Bool) {
         controls.isHidden = !visible || miniMode
         mini.isHidden = !visible || !miniMode
-        updateFilename()
         if !visible || miniMode {
             if controlReturn != nil { finishControlReturn() }
             controls.markerPopup.dismiss()
@@ -222,12 +232,7 @@ final class PlayerSurface: NSView {
         let hidden = !visible || miniMode
         guard tabBar.isHidden != hidden, !hidden || !tabBar.trackingClick else { return }
         tabBar.isHidden = hidden
-        updateFilename()
         needsLayout = true
-    }
-
-    private func updateFilename() {
-        filename.isHidden = !tabBar.isHidden || !controlsVisible || audioOnly || !info.isHidden || miniMode
     }
 
     private func updateVisibility() {
@@ -245,13 +250,14 @@ final class PlayerSurface: NSView {
         let panelW = sidebarWidth
         let available = videoBounds.width
         let mid = round(available/2)
-        engine.frame = videoBounds
-        let diameter = min(76, max(44, round(min(available, h) * 0.095)))
-        playbackIndicator.frame = NSRect(x: videoBounds.midX - diameter / 2, y: videoBounds.midY - diameter / 2,
+        let viewport = playbackBounds
+        engine.frame = viewport
+        let diameter = min(76, max(44, round(min(viewport.width, viewport.height) * 0.095)))
+        playbackIndicator.frame = NSRect(x: viewport.midX - diameter / 2, y: viewport.midY - diameter / 2,
                                          width: diameter, height: diameter)
         tabBar.frame = NSRect(x: 0, y: h - VideoTabBar.barHeight, width: available, height: VideoTabBar.barHeight)
         backdrop.frame = videoBounds
-        welcome.frame = NSRect(x: 0, y: (h-252)/2, width: available, height: 252)
+        welcome.frame = videoBounds
         music.frame = NSRect(x: mid - 36, y: h/2 + 14, width: 72, height: 72)
         song.frame = NSRect(x: 32, y: h/2 - 31, width: available - 64, height: 26)
         mini.frame = NSRect(x: mid - 69, y: 12, width: 138, height: 42)
@@ -260,9 +266,6 @@ final class PlayerSurface: NSView {
             playlist.frame = sidebar.bounds
             sideBorder.frame = NSRect(x: 0, y: 0, width: 1, height: h)
         }
-        let fileWidth = min(max(32, available - 176), filenameText.intrinsicContentSize.width + 34)
-        filename.frame = NSRect(x: mid - fileWidth/2, y: h - TimelinePreviewLayout.titleInset, width: fileWidth, height: 32).integral
-        filenameText.frame = filename.bounds.insetBy(dx: 12, dy: 7)
         dropOverlay.frame = videoBounds
         layoutControls()
     }
@@ -392,6 +395,7 @@ final class PlayerSurface: NSView {
         incoming = draggedFiles(sender)
         guard !incoming.isEmpty else { endDrop(); return [] }
         controls.markerPopup.dismiss()
+        playlist.trashPopup.dismiss()
         controls.seek.resetHover()
         playlist.endPreview()
         return draggingUpdated(sender)

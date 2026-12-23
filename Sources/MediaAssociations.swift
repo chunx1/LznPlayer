@@ -109,20 +109,31 @@ final class MediaAssociations {
             if Task.isCancelled { result.stopped = true; break }
             guard let type = format.type, seen.insert(format.id).inserted, read(format).available else { continue }
             progress(format)
+            var failure = "macOS 未更改默认应用"
             do {
+                try Task.checkCancellation()
                 try await change(app, type)
-                if !read(format).isDefault {
-                    try await Task.sleep(nanoseconds: 200_000_000)
-                    if !read(format).isDefault { result.failures[format.id] = "macOS 未更改默认应用" }
-                }
             } catch {
                 let ns = error as NSError
-                if error is CancellationError || ns.code == NSUserCancelledError || ns.code == -128 {
+                if error is CancellationError
+                    || (ns.domain == NSCocoaErrorDomain && ns.code == NSUserCancelledError)
+                    || (ns.domain == NSOSStatusErrorDomain && ns.code == Int(userCanceledErr)) {
                     result.stopped = true
                     break
                 }
-                result.failures[format.id] = error.localizedDescription
+                failure = error.localizedDescription
             }
+            // A pending system request can finish after Stop, even on the last format.
+            if Task.isCancelled { result.stopped = true; break }
+            // Finder's handler can update after the callback, even if it reported an error.
+            if read(format).isDefault { continue }
+            do {
+                try await Task.sleep(nanoseconds: 200_000_000)
+            } catch {
+                result.stopped = true
+                break
+            }
+            if !read(format).isDefault { result.failures[format.id] = failure }
         }
         return result
     }

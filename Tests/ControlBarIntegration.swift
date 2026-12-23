@@ -1,5 +1,22 @@
 import AppKit
 
+extension HoverSwitchPopup {
+    // The native thumb can move even if the track stays gray in a child panel.
+    var drawsBlueTrack: Bool {
+        let image = bitmapImageRepForCachingDisplay(in: toggle.frame)!
+        cacheDisplay(in: toggle.frame, to: image)
+        var blue = 0
+        for y in 0..<image.pixelsHigh {
+            for x in 0..<image.pixelsWide {
+                if let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                   color.alphaComponent > 0.5, color.blueComponent > 0.65,
+                   color.blueComponent - color.redComponent > 0.35 { blue += 1 }
+            }
+        }
+        return blue > image.pixelsWide * image.pixelsHigh / 10
+    }
+}
+
 extension DropIntegration {
     @MainActor static func checkControlBar(_ player: PlayerController, _ media: URL, _ other: URL) {
         let ui = player.ui, bar = player.bar, engine = player.engine
@@ -47,7 +64,7 @@ extension DropIntegration {
             precondition(bar.frame.maxX <= ui.sidebar.frame.minX && bar.frame.maxY <= ui.tabBar.frame.minY)
             precondition(player.paused && engine.getString("pause") == "yes" && player.active == media)
             precondition(abs(engine.getDouble("time-pos") - 7) < 0.03 && window.frame == windowFrame)
-            let controls: [NSView] = [bar.open, bar.speaker, bar.volume, bar.autoNext, bar.previous, bar.play, bar.next, bar.repeatButton,
+            let controls: [NSView] = [bar.open, bar.speaker, bar.volume, bar.rotate, bar.autoNext, bar.previous, bar.play, bar.next, bar.repeatButton,
                                       bar.marker, bar.speed, bar.captions, bar.list, bar.fullscreen, bar.seek]
             for control in controls where !control.isHiddenOrHasHiddenAncestor {
                 let found = hit(center(control))
@@ -95,13 +112,22 @@ extension DropIntegration {
         }
 
         precondition(bar.autoNext.image != nil && bar.repeatButton.image != nil && bar.marker.image != nil)
+        precondition(bar.rotate.image != nil && bar.rotate.isEnabled && bar.rotate.run != nil)
+        precondition(bar.rotate.toolTip?.contains("顺时针旋转 90°") == true)
+        precondition(bar.rotate.accessibilityLabel() == bar.rotate.toolTip)
         precondition(bar.marker.toolTip?.contains("标记") == true)
         precondition(bar.marker.contentTintColor == bar.markerColor.color)
-        for width: CGFloat in [300, 367, 368, 433, 434, 467, 468, 480, 499, 500, 533, 534, 551, 552, 573, 574, 593, 594, 603, 604, 688, 728, 1280] {
+        for width: CGFloat in [300, 367, 368, 433, 434, 439, 440, 467, 468, 480, 493, 494, 533, 534, 551, 552, 573, 574, 593, 594, 603, 604, 688, 728, 1280] {
             resize(width, 720)
             checkPlacement()
             let visible = bar.pane.body.subviews.filter { !$0.isHidden && ($0 is NSButton || $0 is TransportSlider) }
             precondition(!bar.autoNext.isHidden && !bar.repeatButton.isHidden && !bar.marker.isHidden)
+            precondition(!bar.rotate.isHidden && bar.rotate.frame.maxX <= bar.autoNext.frame.minX)
+            if bar.volume.isHidden {
+                precondition(bar.speaker.frame.maxX <= bar.rotate.frame.minX)
+            } else {
+                precondition(bar.volume.frame.width >= 32 && bar.volume.frame.maxX <= bar.rotate.frame.minX)
+            }
             precondition(bar.repeatButton.frame.maxX <= bar.marker.frame.minX)
             precondition(bar.marker.frame.maxX <= bar.list.frame.minX)
             if !bar.speed.isHidden { precondition(bar.marker.frame.maxX <= bar.speed.frame.minX) }

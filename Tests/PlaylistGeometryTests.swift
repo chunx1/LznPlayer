@@ -58,6 +58,7 @@ struct PlaylistGeometryTests {
         let docked = Video(screen: screen, sidebar: true, mini: false, aspect: landscape)
         let standard = docked.fitted(opened)
         precondition(standard.width == 1276 && standard.height == 540)
+        precondition(standard.minX == opened.minX && standard.maxY == opened.maxY)
         let wider = docked.resized(CGSize(width: 1116, height: 540), from: standard.size)
         precondition(wider == CGSize(width: 1116, height: 450))
         let taller = docked.resized(CGSize(width: 1276, height: 600), from: standard.size)
@@ -102,9 +103,28 @@ struct PlaylistGeometryTests {
         let shortened = portrait.resized(CGSize(width: 384, height: 640), from: rounded.size, drag: portraitDrag)
         precondition(shortened == CGSize(width: 360, height: 640))
         let vertical = portrait.fitted(original)
-        precondition(vertical.height == screen.height && vertical.width < Geometry.minimumVideoWidth)
+        precondition(vertical.minX == original.minX && vertical.maxY == original.maxY)
+        precondition(vertical.minY == screen.minY && vertical.width < Geometry.minimumVideoWidth)
+        let restored = flat.fitted(vertical, preferredLongEdge: original.width)
+        precondition(restored == CGRect(x: original.minX, y: original.maxY - 540, width: 960, height: 540))
         precondition(Geometry.closing(Geometry.opening(vertical, in: screen), openedFrom: nil, expanded: nil,
                                       in: screen, minimumWidth: 0) == vertical)
+
+        // Switching near the right and bottom edges must shrink the video,
+        // not displace its top left. Include compact sidebars and negative origins.
+        for display in [screen, second] {
+            for sidebar in [true, false] {
+                let anchor = CGPoint(x: display.maxX - (sidebar ? 575.5 : 372.5), y: display.minY + 469.5)
+                var frame = CGRect(x: anchor.x, y: anchor.y - 360, width: sidebar ? 550 : 320, height: 360)
+                for ratio: CGFloat in [landscape, 9.0 / 16, 2.35, 1, 4.0 / 3, landscape] {
+                    let model = Video(screen: display, sidebar: sidebar, mini: false, aspect: ratio)
+                    frame = model.fitted(frame, preferredLongEdge: 960)
+                    precondition(frame.minX == anchor.x && frame.maxY == anchor.y)
+                    precondition(display.insetBy(dx: -0.01, dy: -0.01).contains(frame))
+                    precondition(abs(model.videoWidth(frame.width) / frame.height - ratio) < 0.001)
+                }
+            }
+        }
         for bounds in [screen, second, compact, tiny] {
             for aspect: CGFloat in [landscape, 1 / landscape, 1, 2.35, 4 / 3, 0.4] {
                 for sidebar in [false, true] {

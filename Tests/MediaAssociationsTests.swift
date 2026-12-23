@@ -57,8 +57,29 @@ import UniformTypeIdentifiers
             return type == .avi && reads[type] == 3 ? app : other
         }, change: { _, _ in })
         let checked = await delayed.apply([mov, avi]) { _ in }
-        precondition(!checked.stopped && Set(checked.failures.keys) == [mov.id])
+        precondition(!checked.stopped && checked.failures == [mov.id: "macOS 未更改默认应用"])
         precondition(reads[.quickTimeMovie] == 3 && reads[.avi] == 3)
+
+        // Identical codes from unrelated domains are failures, not a reason to stop.
+        // The third handler updates late despite its error. Never send the request twice.
+        reads.removeAll()
+        writes.removeAll()
+        let errors: [UTType: NSError] = [
+            .avi: NSError(domain: NSCocoaErrorDomain, code: -128, userInfo: [NSLocalizedDescriptionKey: "AVI failed"]),
+            .quickTimeMovie: NSError(domain: NSOSStatusErrorDomain, code: NSUserCancelledError,
+                                     userInfo: [NSLocalizedDescriptionKey: "MOV failed"]),
+            .mpeg: NSError(domain: "mock", code: 1)
+        ]
+        let mixed = MediaAssociations(app: app, lookup: { type in
+            reads[type, default: 0] += 1
+            return type == .mpeg && reads[type] == 3 ? app : other
+        }, change: { _, type in
+            writes.append(type)
+            throw errors[type]!
+        })
+        let failed = await mixed.apply([avi, mov, avi, mpeg, mpeg]) { _ in }
+        precondition(!failed.stopped && failed.failures == [avi.id: "AVI failed", mov.id: "MOV failed"])
+        precondition(writes == [.avi, .quickTimeMovie, .mpeg])
 
         let cancellations: [Error] = [CancellationError(), CocoaError(.userCancelled),
                                      NSError(domain: NSOSStatusErrorDomain, code: -128)]
@@ -71,6 +92,29 @@ import UniformTypeIdentifiers
             let stopped = await cancel.apply([avi, mov]) { _ in }
             precondition(stopped.stopped && stopped.failures.isEmpty && writes == [.avi])
         }
+
+        // Stop while macOS is processing a request that still succeeds. Keep the
+        // completed change, skip all later requests and report Stop even on the last one.
+        for formats in [[mov, avi, mpeg], [mov, avi]] {
+            writes.removeAll()
+            owners.removeAll()
+            let pending = MediaAssociations(app: app, lookup: { owners[$0] }, change: { target, type in
+                writes.append(type)
+                if type == .avi { withUnsafeCurrentTask { $0?.cancel() } }
+                owners[type] = target
+            })
+            let stopped = await Task { @MainActor in
+                await pending.apply(formats) { _ in }
+            }.value
+            precondition(stopped.stopped && stopped.failures.isEmpty)
+            precondition(writes == [.quickTimeMovie, .avi] && pending.read(avi).isDefault)
+        }
+
+        writes.removeAll()
+        let beforeWrite = await Task { @MainActor in
+            await service.apply([mpeg]) { _ in withUnsafeCurrentTask { $0?.cancel() } }
+        }.value
+        precondition(beforeWrite.stopped && beforeWrite.failures.isEmpty && writes.isEmpty)
         print("Media associations passed (mock handlers, aliases, conflicts, readback, failures and cancellation)")
     }
 }

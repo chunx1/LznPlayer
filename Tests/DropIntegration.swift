@@ -39,9 +39,19 @@ private final class FileDrag: NSObject, NSDraggingInfo {
     @MainActor static func checkAssociationPage() {
         let target = URL(fileURLWithPath: "/mock/LznPlayer.app")
         let other = URL(fileURLWithPath: "/mock/Other.app")
-        var assigned: [UTType] = []
-        let service = MediaAssociations(app: target, lookup: { assigned.contains($0) ? target : other },
-                                        change: { _, type in assigned.append(type) })
+        let video = MediaFormat.list(.video).compactMap(\.type)
+        let audio = MediaFormat.list(.audio).compactMap(\.type)
+        var assigned: [UTType] = [], attempts: [UTType] = []
+        var interrupt: (() -> Void)?
+        let service = MediaAssociations(app: target, lookup: { assigned.contains($0) ? target : other }) { _, type in
+            attempts.append(type)
+            if type == .avi && attempts.filter({ $0 == .avi }).count == 1 {
+                throw CocoaError(.fileWriteNoPermission)
+            }
+            assigned.append(type)
+            interrupt?()
+            interrupt = nil
+        }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 411, height: 264),
                               styleMask: [.titled], backing: .buffered, defer: false)
         let page = DefaultPlayerPage(service: service)
@@ -51,39 +61,62 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         page.layoutSubtreeIfNeeded()
         let table = page.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? NSTableView }.first!
         let buttons = page.subviews.compactMap { $0 as? NSButton }
+        let all = buttons.first { $0.title == "全选视频" }!
+        let apply = buttons.first { $0.title == "一键设为默认" }!
         precondition(window.firstResponder === table && table.selectedRow == 0)
-        precondition(assigned.isEmpty && table.numberOfRows == MediaFormat.list(.video).count)
+        precondition(all.state == .on && apply.isEnabled && table.numberOfRows == MediaFormat.list(.video).count)
         func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+            let characters = code == 0 ? "a" : ""
             let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
-                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "",
-                charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
             precondition(table.performKeyEquivalent(with: key))
         }
+        key(0, .command)
+        precondition(all.state == .off && !apply.isEnabled)
+        all.performClick(nil)
+        precondition(all.state == .on && apply.isEnabled)
+        page.focus()
         key(125)
         precondition(table.selectedRow == 1)
         key(126)
-        key(49)
+        key(49) // Exclude MP4.
         page.refresh()
-        precondition(buttons.contains { $0.title == "应用所选 (1)" })
-        key(36, .command)
-        wait("apply MP4") { assigned == [.mpeg4Movie] && buttons.contains { $0.title == "应用所选" } }
+        precondition(all.state == .mixed)
         key(124)
-        precondition(table.numberOfRows == MediaFormat.list(.audio).count)
-        key(49)
+        precondition(all.title == "全选音频" && all.state == .on && table.numberOfRows == MediaFormat.list(.audio).count)
+        key(49) // Independently exclude MP3.
         key(123)
+        precondition(all.state == .mixed && attempts.isEmpty)
+
+        let selected = video.filter { $0 != .mpeg4Movie }
         key(36, .command)
-        precondition(assigned == [.mpeg4Movie])
-        let allVideo = buttons.first { $0.title == "设为默认视频播放器" }!
-        allVideo.performClick(nil)
-        let expected = MediaFormat.list(.video).compactMap(\.type)
-        wait("apply videos") { assigned.count == expected.count && !allVideo.isEnabled }
-        precondition(Set(assigned) == Set(expected) && !assigned.contains(.mp3))
-        if MediaFormat.list(.video).allSatisfy({ $0.type != nil }) {
-            precondition(allVideo.isHidden && page.subviews.contains {
-                !$0.isHidden && ($0 as? NSTextField)?.stringValue == "已是默认视频播放器"
-            })
-        }
-        print("Default player page passed (keyboard, selection, refresh and video-only bulk action)")
+        wait("retry failed video") { apply.title == "重试未设置项" && apply.isEnabled }
+        precondition(attempts == selected)
+        apply.performClick(nil)
+        wait("retry only AVI") { assigned.count == selected.count && !apply.isEnabled }
+        precondition(attempts == selected + [.avi] && all.state == .off)
+        all.performClick(nil)
+        apply.performClick(nil)
+        wait("finish videos") { apply.isHidden }
+        precondition(assigned.last == .mpeg4Movie && Set(assigned) == Set(video))
+        precondition(page.subviews.contains {
+            !$0.isHidden && ($0 as? NSTextField)?.stringValue == "已是默认视频播放器"
+        })
+
+        page.focus()
+        key(124)
+        precondition(all.state == .mixed && !apply.isHidden && apply.isEnabled)
+        let selectedAudio = audio.filter { $0 != .mp3 }
+        interrupt = { key(53) }
+        key(36, .command)
+        wait("stop after first audio type") { apply.title == "继续设置" && apply.isEnabled }
+        precondition(assigned.count == video.count + 1 && assigned.last == selectedAudio.first)
+        page.refresh()
+        apply.performClick(nil)
+        wait("resume selected audio") { assigned.count == video.count + selectedAudio.count && !apply.isEnabled }
+        precondition(Array(attempts.dropFirst(video.count + 1)) == selectedAudio)
+        print("Default player page passed (independent selections, refresh, retry, stop and resume)")
     }
 
     @MainActor static func wait(_ message: String, until ready: () -> Bool) {
@@ -132,6 +165,18 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         let associations = appMenu.item(withTitle: "默认播放器…")
         precondition(associations?.keyEquivalent == "," && associations?.keyEquivalentModifierMask == [.command, .option])
         precondition(player.menu(.preferences).item(withTitle: "默认播放器…") != nil)
+        precondition(player.menu(.playlistSettings).item(withTitle: "默认播放器…") != nil)
+        precondition(surface.welcome.defaultPlayer.action != nil && surface.welcome.onDefaultPlayer != nil)
+        // The welcome screen can restore a compact window from a previous video.
+        let welcome = Welcome(frame: NSRect(x: 0, y: 0, width: 300, height: 210))
+        var requested = false
+        welcome.onDefaultPlayer = { requested = true }
+        welcome.layoutSubtreeIfNeeded()
+        let entry = welcome.defaultPlayer.frame
+        precondition(welcome.bounds.contains(entry) && entry.maxY <= welcome.open.frame.minY)
+        precondition(welcome.hitTest(NSPoint(x: entry.midX, y: entry.midY)) === welcome.defaultPlayer)
+        welcome.defaultPlayer.performClick(nil)
+        precondition(requested)
         precondition(surface.welcome.title.stringValue == "LznPlayer" && appMenu.title == "LznPlayer")
         for title in ["关于 LznPlayer", "隐藏 LznPlayer", "退出 LznPlayer"] {
             precondition(appMenu.item(withTitle: title) != nil)
@@ -183,6 +228,10 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         }
         player.ready = engine.start()
         precondition(player.ready && engine.setString("ao", value: "null") && engine.setString("mute", value: "yes"))
+        if CommandLine.arguments.contains("--rotate-and-quit") {
+            checkRotationOnQuit(player, file("退出保存.mp4"))
+            preconditionFailure("App returned without terminating")
+        }
         let drag = FileDrag()
         drag.draggingDestinationWindow = window
         defer {
@@ -228,6 +277,15 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         wait("Lower drop should only enqueue, in natural order") { player.library.items == [episode2, episode10] }
         precondition(player.active == nil && player.library.current == nil && !player.loaded && loads == 0)
         precondition(!surface.sidebar.isHidden && surface.sidebarWidth > 0)
+        let blankClick = NSEvent.mouseEvent(with: .rightMouseDown, location: lower, modifierFlags: [],
+                                            timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                            eventNumber: 0, clickCount: 1, pressure: 1)!
+        let pendingMenu = surface.playlist.menu(for: blankClick)!
+        let addPending = pendingMenu.item(withTitle: "添加当前目录的所有视频")!
+        precondition(addPending.isEnabled && addPending.image != nil)
+        pendingMenu.performActionForItem(at: pendingMenu.index(of: addPending))
+        wait("Pending queue should recognize its folder") { surface.toastText.stringValue == "该目录的视频已全部在播放列表中" }
+        precondition(player.library.current == nil && player.active == nil && loads == 0)
         drop([primary], at: upper, expecting: .play)
         wait("Upper drop should play and replace, even with --start-paused") {
             player.loaded && engine.getString("pause") == "no" && engine.getDouble("time-pos") > 0.04
@@ -321,6 +379,40 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             player.library.items.last == extra && engine.getDouble("time-pos") > 2.1
         }
         precondition(player.active == primary && !player.paused && loads == 1)
+
+        func addDirectory(at point: NSPoint) {
+            let menu = contextMenu(at: point)
+            let action = menu.item(withTitle: "添加当前目录的所有视频")!
+            precondition(action.isEnabled)
+            menu.performActionForItem(at: menu.index(of: action))
+        }
+        // The selection is in a subfolder. A blank-space click uses the playing
+        // file's directory and must leave the missing nested episode out.
+        player.removePlaylistItem(1)
+        let before = player.library.items
+        precondition(before == [episode2, side, primary, extra] && table.selectedRow == 0)
+        addDirectory(at: NSPoint(x: row.midX, y: -1))
+        wait("Blank-space directory command missed the playing folder") { player.library.items.contains(replacement) }
+        let expanded = player.library.items
+        precondition(expanded.prefix(before.count).elementsEqual(before) && expanded.count == before.count + 3)
+        precondition(Set(expanded.suffix(3)) == [replacement, file("完整时间轴.mp4"), file("仅观看.mkv")])
+        precondition(player.active == primary && !player.paused && loads == 1)
+
+        // Right-clicking a specific row overrides both selection and playback.
+        player.pause(true)
+        wait("Could not pause before adding the row's directory") { engine.getString("pause") == "yes" }
+        let position = engine.getDouble("time-pos")
+        table.selectRowIndexes(IndexSet(integer: 2), byExtendingSelection: false)
+        let episodePoint = NSPoint(x: row.midX, y: table.rect(ofRow: 0).midY)
+        addDirectory(at: episodePoint)
+        wait("Row command missed the episode folder") { player.library.items == expanded + [episode10] }
+        addDirectory(at: episodePoint)
+        wait("Duplicate folder feedback missing") { surface.toastText.stringValue == "该目录的视频已全部在播放列表中" }
+        precondition(player.library.items == expanded + [episode10] && table.selectedRow == 2)
+        precondition(player.library.current == primary && player.active == primary && player.paused && loads == 1)
+        precondition(abs(engine.getDouble("time-pos") - position) < 0.05)
+        print("Playlist folder passed: blank space, row, nonrecursive append, deduplication and playback state")
+
         drop([replacement], at: location(surface.videoBounds.midX, surface.videoBounds.midY), expecting: .play)
         wait("Midline drop should replace the queue and play") {
             player.loaded && player.active == replacement && engine.getDouble("time-pos") > 0.04
@@ -350,6 +442,9 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         let startFrame = window.frame
         player.applyAdvanced("window.mini")
         precondition(surface.miniMode && surface.sidebar.isHidden && !window.styleMask.contains(.titled))
+        player.reveal()
+        surface.layoutSubtreeIfNeeded()
+        precondition(surface.tabBar.isHidden && engine.frame == surface.bounds)
         player.applyAdvanced("window.mini")
         precondition(!surface.miniMode && !surface.sidebar.isHidden && window.styleMask.contains(.titled))
         precondition(window.frame == startFrame && player.paused && player.active == replacement && loads == 2)
@@ -393,6 +488,8 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         checkPlaylistClicks(player, primary, side)
         checkPlaybackOrder(player, primary, side)
         checkClipMarkers(player, primary, side)
+        checkVideoRotation(player, primary, side)
+        checkPlaylistTrash(player, primary)
         precondition(!window.isVisible && !app.isActive)
     }
 }

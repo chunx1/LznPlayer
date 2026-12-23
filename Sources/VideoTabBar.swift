@@ -1,6 +1,6 @@
 import AppKit
 
-/// An overlay on the video. The list and playback state belong to the controller.
+/// A temporary strip above the video. The controller owns tab and playback state.
 final class VideoTabBar: NSView {
     static let barHeight: CGFloat = 40
     var onSelect: ((Int) -> Void)?

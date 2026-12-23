@@ -15,6 +15,7 @@ build/MediaAssociationsTests
 swiftc -swift-version 5 -warnings-as-errors Sources/MarkerColor.swift Sources/ClipMarkers.swift \
     Tests/ClipMarkersTests.swift -o build/ClipMarkersTests
 build/ClipMarkersTests
+./Tests/movie-rotation-matrix.sh
 ./Tests/MarkerClipExporter.sh
 ./Tests/thumbnail-smoke.sh
 ./Tests/engine-smoke.sh

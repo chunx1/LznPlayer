@@ -7,7 +7,7 @@
 Keep the controls you like when you switch to a Mac. Double-click to play, scroll to adjust the volume, or assign your own shortcuts and mouse buttons.
 
 - **Find what to watch next.** Resize playlist thumbnails and skim another film without interrupting playback. Press ⌘Z to undo a jump.
-- **Keep two places in one film.** Press ⌘T to open a second tab. Compare the opening and closing shots without losing your place.
+- **Keep two places in one film.** Press ⌘T to open a second tab. Compare the opening and closing shots without losing your place. The picture fits below the tab bar and returns to full height when the bar hides, even while paused.
 - **Follow the dialogue.** View two subtitle tracks, boost voices, loop a line or switch to picture in picture. Drag the controls away from the subtitles and double-click the handle to return them.
 - **Keep a shot or a scene.** Step through frames and save a still with or without subtitles. Press B twice to mark a clip. Organize clips by color and export individual MP4 files with matching Finder tags.
 
@@ -15,15 +15,22 @@ Keep the controls you like when you switch to a Mac. Double-click to play, scrol
 
 Check **Apple menu → About This Mac**. Pick one installer. All three include the playback engine and work without a separate copy of IINA or FFmpeg.
 
-| Mac | Download 0.8.14 (build 25) |
+| Mac | Download 0.8.23 (build 34) |
 | --- | --- |
-| Unsure, or using both kinds of Mac | [Universal](https://github.com/chunx1/LznPlayer/releases/download/v0.8.14/LznPlayer-0.8.14-25-Universal.dmg) |
-| Apple M series | [Apple silicon · arm64](https://github.com/chunx1/LznPlayer/releases/download/v0.8.14/LznPlayer-0.8.14-25-AppleSilicon-arm64.dmg) |
-| Intel processor | [Intel · x86_64](https://github.com/chunx1/LznPlayer/releases/download/v0.8.14/LznPlayer-0.8.14-25-Intel-x86_64.dmg) |
+| Unsure, or using both kinds of Mac | [Universal](https://github.com/chunx1/LznPlayer/releases/download/v0.8.23/LznPlayer-0.8.23-34-Universal.dmg) |
+| Apple M series | [Apple silicon · arm64](https://github.com/chunx1/LznPlayer/releases/download/v0.8.23/LznPlayer-0.8.23-34-AppleSilicon-arm64.dmg) |
+| Intel processor | [Intel · x86_64](https://github.com/chunx1/LznPlayer/releases/download/v0.8.23/LznPlayer-0.8.23-34-Intel-x86_64.dmg) |
 
 Quit any previous version. Open the DMG, drag LznPlayer into Applications, eject the disk image and launch the app from Applications.
 
-> **First launch.** This build is ad hoc signed. It has no Developer ID signature or Apple notarization. macOS may block the first launch. Verify the download source and [SHA-256 checksum](https://github.com/chunx1/LznPlayer/releases/download/v0.8.14/SHA256SUMS.txt). If you trust this copy, see [Apple's instructions](https://support.apple.com/en-us/102445) for Open Anyway under System Settings → Privacy & Security. Stop if the checksum differs or macOS reports damage or malware. Playback was tested on Apple silicon. The Intel build passed architecture and dependency checks but has not been tested on Intel hardware.
+> **First launch.** This build is ad hoc signed. It has no Developer ID signature or Apple notarization. macOS may block the first launch. Verify the download source and [SHA-256 checksum](https://github.com/chunx1/LznPlayer/releases/download/v0.8.23/SHA256SUMS.txt). If you trust this copy, see [Apple's instructions](https://support.apple.com/en-us/102445) for Open Anyway under System Settings → Privacy & Security. Stop if the checksum differs or macOS reports damage or malware. Playback was tested on Apple silicon. The Intel build passed architecture and dependency checks but has not been tested on Intel hardware.
+
+## What’s new in [0.8.23](https://github.com/chunx1/LznPlayer/releases/tag/v0.8.23)
+
+- **Straighten a video.** Press ⌥K to rotate 90° clockwise. For supported formats such as MP4 and MOV, LznPlayer **saves the orientation in the original file** when you leave the video. No re-encoding is needed. Rotate back before leaving to cancel the edit.
+- **Sort through a folder.** Right-click the playlist to add all videos in the current folder, skipping duplicates. The gray trash icon removes only the playlist entry. **Clicking the red icon moves the original file to the Mac Trash without asking for confirmation.**
+- **Switch between portrait and landscape.** Automatic resizing keeps the top-left corner of the window in place. The picture scales to fit below the tab bar when it appears.
+- **Choose default file types.** Select video and audio formats separately, stop and resume setup, or retry just the formats that failed.
 
 ## Feedback and license
 
@@ -41,9 +48,16 @@ Open **LznPlayer → 关于 LznPlayer** or **帮助 → 联系作者** to copy t
 | --- | --- |
 | Play now or add to the queue | Drop a file in the top or bottom half of the video |
 | Pause or resume | Double-click the video or press Space |
+| Trackpad | Swipe with two fingers over the video. Swipe up to raise the volume, down to lower it, left to rewind or right to fast-forward. |
 | Move the controls | Drag the small handle at the bottom of the bar. Double-click it to glide back to the bottom center. Grab it again to interrupt the glide. Reduce Motion makes the reset immediate. |
+| Rotate and save | Click the clockwise arrow between volume and auto-next, or press **⌥K**. Each click adds 90°. Four turns before leaving the video cancel the edit. |
 | Compare two positions | Press ⌘T to duplicate the active tab |
+| Keep the window in place | Automatic video fitting keeps the top-left corner fixed when switching files or tabs, rotating or cropping. Drag the window to set a new position. |
 | Preview another video | Press F6 and move the pointer over its thumbnail |
+| Queue all videos in the current folder | Right-click empty space in the playlist and choose **添加当前目录的所有视频**. Right-click a row to use that file’s folder instead. New videos are appended in natural filename order, skipping duplicates, subfolders and audio. Playback continues unchanged. |
+| Remove a playlist item | Select a row and click the outlined trash icon. The original stays on disk. |
+| Move a file to Trash | Hover over the trash icon, turn on **移到废纸篓**, then click the red icon. You can also right-click a row and choose **将源文件移到废纸篓**. Both actions move the file to the Mac Trash without a confirmation dialog. You can recover it in Finder. |
+| Switch removal modes | Right-click the trash icon or use the hover switch. Closing the sidebar, switching to markers or emptying the playlist resets the icon to list-only removal. |
 | Preview the timeline | Hover over the seek bar. The preview stays just above it, in front of subtitles, even when the text changes. |
 | Fine seek | Hold Shift while moving along the timeline |
 | Undo a seek | Press ⌘Z |
@@ -51,6 +65,8 @@ Open **LznPlayer → 关于 LznPlayer** or **帮助 → 联系作者** to copy t
 | Mark a clip | Press B at the start, then B at the end. Press ⇧B to toggle the Markers tab. |
 | Copy the current frame | Press ⇧⌘C |
 | Customize the mouse and keyboard | Press ⌘, or F5 |
+
+When you switch videos, stop, close the video or quit normally, LznPlayer saves the orientation in the **original file**. Standard MP4, MOV, M4V, QT, 3GP, 3G2 and F4V tracks support this lossless edit. Players that read the display matrix show the new orientation. Other formats rotate for playback only. If the file has changed or cannot be safely updated, LznPlayer leaves it untouched and shows a warning.
 
 ## Mark and export clips
 
@@ -67,13 +83,13 @@ Markers are stored locally by file path, separately from playback history. Priva
 
 ## Set LznPlayer as the default
 
-Press **⌥⌘,** (Option–Command–Comma), or choose **操作设置 → 默认播放器…**. You can also select **默认播放器** in the **进阶设置** sidebar.
+Press **⌥⌘,** (Option–Command–Comma) or click **设置默认播放器…** on the welcome screen. During playback, choose **默认播放器** from the playlist gear menu, the **操作设置** menu or the **进阶设置** sidebar.
 
-The list shows the current app for each format. Set LznPlayer as the default for video or audio in one click, or check individual formats.
+Choose **视频** (video) or **音频** (audio). The list shows the current app for each format. Each category starts with all eligible formats checked. **一键设为默认** applies only to checked items in the current category. To change just MKV, clear **全选视频** and check MKV. Your selections survive refreshes and switches between categories.
 
 Use **Left** and **Right** to switch between video and audio, **Up** and **Down** to move through the list, and **Space** to toggle a checkbox. Press **⌘A** to select all available formats in the current category, or press it again to clear the selection. Press **⌘Return** to apply.
 
-Opening the page or checking a box leaves your defaults unchanged. When you apply changes, macOS may ask for confirmation for each file type. Extensions that share a system file type are grouped together. LznPlayer skips ambiguous types and leaves subtitles and folders alone.
+macOS may ask for confirmation for each file type. Press **Esc** or click **停止后续设置** to stop after the current request. You can resume the remaining changes. LznPlayer checks the result so you can retry just the formats that failed. Extensions on the same row share a system file type and change together. LznPlayer skips ambiguous types and leaves subtitles and folders alone.
 
 ## Build on macOS
 
@@ -114,4 +130,4 @@ build/dmg-tools/bin/python -m pip install -r Tools/dmg-requirements.txt
 ./Tools/package-test.sh --all
 ```
 
-Each image is mounted, checked and saved with its SHA-256 file in `build/packages/0.8.14-25/`. For one image, replace `--all` with `--universal` (the default), `--arm64` or `--x86_64`. See [dependency and distribution notes](docs/DISTRIBUTION.md) before sharing a build.
+Each image is mounted, checked and saved with its SHA-256 file in `build/packages/0.8.23-34/`. For one image, replace `--all` with `--universal` (the default), `--arm64` or `--x86_64`. See [dependency and distribution notes](docs/DISTRIBUTION.md) before sharing a build.

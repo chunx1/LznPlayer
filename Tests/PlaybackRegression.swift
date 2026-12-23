@@ -64,6 +64,7 @@ extension DropIntegration {
         checkClearedDiskState()
         precondition(player.menu(.recent).item(withTitle: "清除播放记忆…")?.isEnabled == true)
         player.pause(false)
+        player.addFolderVideos(for: b) // A pending folder scan must not repopulate cleared history.
         player.handleHistoryChoice(.alertSecondButtonReturn)
         wait("Clearing only history unexpectedly paused the video") {
             engine.getDouble("time-pos") > 8.1 && !player.paused && player.active == b
@@ -88,7 +89,7 @@ extension DropIntegration {
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
         precondition(player.active == nil && player.paused && !player.loaded && engine.getString("idle-active") == "yes")
         precondition(library.items.isEmpty && library.current == nil && !player.ui.welcome.isHidden)
-        precondition(player.window.representedURL == nil && player.ui.filenameText.stringValue.isEmpty)
+        precondition(player.window.representedURL == nil && player.tabs.isEmpty && player.ui.tabBar.isHidden)
         checkClearedDiskState()
         player.ui.playlist.openPlaylist(named: "保留")
         loaded(b)
