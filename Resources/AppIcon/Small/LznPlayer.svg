@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="LznPlayer">
+  <defs>
+    <linearGradient id="LznPlayer-side-color" gradientUnits="userSpaceOnUse" x1="348.579" y1="449.648" x2="348.579" y2="754.97">
+      <stop offset="0" stop-color="#4541BB"/>
+      <stop offset="1" stop-color="#433FB8"/>
+    </linearGradient>
+    <linearGradient id="LznPlayer-crease-color" gradientUnits="userSpaceOnUse" x1="315.472" y1="344.809" x2="361.454" y2="484.595">
+      <stop offset="0" stop-color="#302C97"/>
+      <stop offset="1" stop-color="#332F9E"/>
+    </linearGradient>
+    <linearGradient id="LznPlayer-top-color" gradientUnits="userSpaceOnUse" x1="306.276" y1="274.916" x2="769.776" y2="528.738">
+      <stop offset="0" stop-color="#574FD9"/>
+      <stop offset="1" stop-color="#554DD5"/>
+    </linearGradient>
+    <linearGradient id="LznPlayer-blade-color" gradientUnits="userSpaceOnUse" x1="346.74" y1="753.13" x2="769.776" y2="526.898">
+      <stop offset="0" stop-color="#574FD9"/>
+      <stop offset="1" stop-color="#534CD4"/>
+    </linearGradient>
+  </defs>
+  <path id="LznPlayer-tile" fill="#FFFFFF" d="M360 100 H664 C740 100 775 104 813 121 C853 139 885 171 903 211 C920 249 924 284 924 360 V664 C924 740 920 775 903 813 C885 853 853 885 813 903 C775 920 740 924 664 924 H360 C284 924 249 920 211 903 C171 885 139 853 121 813 C104 775 100 740 100 664 V360 C100 284 104 249 121 211 C139 171 171 139 211 121 C249 104 284 100 360 100 Z"/>
+  <g id="LznPlayer-symbol">
+    <path id="LznPlayer-side" fill="url(#LznPlayer-side-color)" d="M293.401 370.559 C293.401 337.452 335.704 324.577 366.972 342.97 L405.597 365.041 L405.597 639.095 C372.49 670.363 343.062 708.988 320.99 747.613 C300.758 729.22 293.401 703.47 293.401 677.72 Z"/>
+    <path id="LznPlayer-crease" fill="url(#LznPlayer-crease-color)" d="M293.401 372.398 C293.401 339.291 330.187 317.22 366.972 342.97 L405.597 365.041 L405.597 427.577 C357.776 422.059 308.115 462.523 293.401 519.541 Z"/>
+    <path id="LznPlayer-top" fill="url(#LznPlayer-top-color)" d="M293.401 369.455 C293.401 301.678 332.854 261.471 383.066 261.471 C398.976 261.471 413.138 265.885 428.404 273.334 C499.401 307.986 576.541 349.315 640.382 390.828 C714.8 439.219 773.914 493.515 773.914 520.185 L692.526 506.666 L348.579 348.028 C326.508 337.82 301.218 344.901 293.401 369.455 Z"/>
+    <path id="LznPlayer-blade" fill="url(#LznPlayer-blade-color)" d="M350.419 756.257 C433.187 650.13 622.633 554.488 773.914 520.185 C773.914 549.521 690.687 635.416 586.399 686.18 C517.242 721.679 427.669 748.164 350.419 756.257 Z"/>
+  </g>
+</svg>

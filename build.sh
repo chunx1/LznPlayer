@@ -46,15 +46,9 @@ if [[ -n "${LZN_LICENSES:-}" ]]; then
     cp -R "$LZN_LICENSES" "$contents/Resources/ThirdParty"
 fi
 
-if [[ -f Tools/Icon.swift ]]; then
-    for icon in "$directory/AppIcon.icns" "$directory"/Mark{,@2x}.png; do
-        if [[ ! -s "$icon" || Tools/Icon.swift -nt "$icon" ]]; then
-            swift Tools/Icon.swift "$directory"
-            break
-        fi
-    done
-    cp "$directory/AppIcon.icns" "$directory"/Mark{,@2x}.png "$contents/Resources/"
-fi
+# Build from the checked-in exports in a fresh directory on every run.
+swift Tools/Icon.swift "$stage"
+cp "$stage/AppIcon.icns" "$stage"/Mark{,@2x}.png "$contents/Resources/"
 
 /usr/bin/python3 Tools/BundleMPV.py "$frameworks" "$contents/Frameworks" "${architectures[@]}"
 binary="$contents/MacOS/$executable"
